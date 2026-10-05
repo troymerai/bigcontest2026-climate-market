@@ -436,6 +436,50 @@ def use_korean_font():
     mpl.rcParams["axes.unicode_minus"] = False
 
 
+def legend_items(items: list[tuple[str, str, str]], alpha: float = 1.0) -> list:
+    """범례에 넣을 표시를 만든다. items = [(이름, 색, 모양)], 모양은 "점"(산점도의 점), "선", "띠"(색을 칠한 구간이나 막대).
+    그림에 이미 그린 색의 뜻을 제목 대신 범례로 보일 때 쓴다: ax.legend(handles=legend_items([...]))."""
+    from matplotlib.lines import Line2D
+    from matplotlib.patches import Patch
+    out = []
+    for label, color, kind in items:
+        if kind == "점":
+            out.append(Line2D([], [], marker="o", ls="", color=color, ms=5, label=label))
+        elif kind == "선":
+            out.append(Line2D([], [], color=color, lw=1.2, label=label))
+        elif kind == "띠":
+            out.append(Patch(facecolor=color, alpha=alpha, edgecolor="0.5", linewidth=0.5, label=label))
+        else:
+            raise ValueError(kind)
+    return out
+
+
+def ref_label(ax, value: float, text: str, axis: str = "y", fontsize: int = 8):
+    """이미 그린 기준선의 이름을 선 옆에 적는다. axis = "y"면 가로선(오른쪽 끝, 선 위), "x"면 세로선(위쪽 끝, 선 오른쪽)."""
+    if axis == "y":
+        ax.annotate(text, xy=(1, value), xycoords=("axes fraction", "data"), xytext=(-4, 3), textcoords="offset points",
+                    ha="right", va="bottom", fontsize=fontsize, color="0.25")
+    else:
+        ax.annotate(text, xy=(value, 1), xycoords=("data", "axes fraction"), xytext=(4, -4), textcoords="offset points",
+                    ha="left", va="top", fontsize=fontsize, color="0.25")
+
+
+def scale_bar(ax, frac: float = 0.2):
+    """좌표 단위가 m인 지도의 왼쪽 아래에 축척 막대를 그린다. 길이는 가로 폭의 frac 이하에서 가장 큰 1·2·5 × 10^k m.
+    축 범위를 정한 뒤에 부른다 (막대를 그려도 범위는 그대로 둔다)."""
+    x0, x1 = ax.get_xlim()
+    y0, y1 = ax.get_ylim()
+    target = (x1 - x0) * frac
+    k = 10 ** np.floor(np.log10(target))
+    length = max(m * k for m in (1, 2, 5) if m * k <= target)
+    xs, ys = x0 + (x1 - x0) * 0.04, y0 + (y1 - y0) * 0.04
+    ax.plot([xs, xs + length], [ys, ys], color="k", lw=2.5, solid_capstyle="butt")
+    ax.text(xs + length / 2, ys + (y1 - y0) * 0.015, f"{length / 1000:g}km" if length >= 1000 else f"{length:g}m",
+            ha="center", va="bottom", fontsize=8, bbox=dict(facecolor="white", edgecolor="none", alpha=0.8, pad=1))
+    ax.set_xlim(x0, x1)
+    ax.set_ylim(y0, y1)
+
+
 def event_calendar(fd: pd.DataFrame, events: list[str], title: str = ""):
     """이상기상 달력: 지역마다 한 줄씩, 이벤트별로 해당 날에 색 막대. fd = day_indicators (date, region, 이벤트 열)."""
     regions = list(fd["region"].unique())
@@ -449,9 +493,11 @@ def event_calendar(fd: pd.DataFrame, events: list[str], title: str = ""):
         ax.set_yticklabels([EVENT_KR.get(e, e) for e in events[::-1]])
         ax.set_ylim(-0.6, len(events) - 0.4)
         ax.set_title(f"{r}", loc="left")
+        ax.set_ylabel("이상기상")
         ax.grid(axis="x", alpha=0.3)
     axes[-1, 0].xaxis.set_major_locator(mdates.MonthLocator())
     axes[-1, 0].xaxis.set_major_formatter(mdates.DateFormatter("%m월"))
+    axes[-1, 0].set_xlabel(f"날짜 ({fd['date'].min():%Y-%m-%d} ~ {fd['date'].max():%Y-%m-%d}), 색 막대 = 그 이상기상에 해당하는 날")
     if title:
         fig.suptitle(title)
     fig.tight_layout()
