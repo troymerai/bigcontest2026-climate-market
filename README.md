@@ -5,7 +5,7 @@
 
 > 웹페이지: https://climatecommercialresearchinstitute.vercel.app/#t1
 >
-> 데이터셋 (팀원만): https://drive.google.com/file/d/1jQehhVL4ow4g5uWCbhQUrqqqHCKQpdd7/view?usp=drive_link — 공식 데이터셋 01\~15. 받는 법은 아래 "시작하기 2"
+> 데이터셋 (팀원만): https://drive.google.com/file/d/1XneuoC2uhCqHs-blgBwqofAKVOhBK89H/view?usp=drive_link — 공식 데이터셋 01\~16 (받는 법은 아래 "시작하기 2")
 
 - 분석은 **분석 명제 → 가설 → 검정 → 채택 → 모형** 다섯 단계로 나뉘고, 노트북 01\~14가 이 순서입니다.
 - 가설과 판정 규칙은 결과를 보기 전에 `preregistration.md`에 적었습니다. 바꾼 것은 10절에 날짜·이유·"결과를 본 뒤인가"와 함께 남겼습니다.
@@ -86,7 +86,7 @@ conda activate 26bigcontest
 
 ### 2. 원자료
 
-- 공식 데이터셋 01\~15를 팀 구글 드라이브((링크를 넣을 자리))에서 받아 `dataset/raw/`에 그대로 넣습니다(압축을 풀지 않음). 파일 이름과 내용은 `dataset/raw/README_dataset.txt`에 있습니다.
+- 공식 데이터셋 01\~15를 팀 구글 드라이브에서 받아 `dataset/raw/`에 그대로 넣습니다(압축을 풀지 않음). 파일 이름과 내용은 `dataset/raw/README_dataset.txt`에 있습니다.
 - 받은 파일이 같은지는 `run_all.py`가 `dataset/raw/MANIFEST.csv`의 sha256으로 확인합니다.
 
 ### 3. git 설정 (저장소를 내려받은 PC마다 처음 한 번)
