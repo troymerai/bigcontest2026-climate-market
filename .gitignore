@@ -1,0 +1,26 @@
+# 대회 데이터와 그 값이 든 결과는 올리지 않는다 (팀 규칙: 대회 데이터를 외부 서비스로 올리지 않음)
+
+# 원자료: 팀 드라이브로 따로 나눈다. 설명 문서 세 개만 올린다
+dataset/raw/*
+!dataset/raw/README_dataset.txt
+!dataset/raw/MANIFEST.csv
+!dataset/raw/출처표.csv
+
+# 전처리 결과와 분석 결과: 노트북을 돌리면 만들어진다
+dataset/processed/
+dataset/results/*
+# 예외: 팀 공유 분할표 (날짜와 겹 번호뿐, 카드 값 없음)
+!dataset/results/09_예측_성능/
+dataset/results/09_예측_성능/*
+!dataset/results/09_예측_성능/split_table.csv
+
+# 웹페이지 데이터 (카드 데이터에서 나온 값): 14 노트북이 만든다
+web/data/
+
+# 노트북 PDF (출력에 카드 값이 있음)
+pdf/
+
+# 파이썬·주피터 부산물
+__pycache__/
+*.pyc
+.ipynb_checkpoints/

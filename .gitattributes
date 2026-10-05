@@ -1,0 +1,2 @@
+# 노트북은 커밋할 때 출력을 지운다 (tools/strip_outputs.py). PC마다 처음 한 번 README의 git 설정을 해야 작동한다
+*.ipynb filter=strip-outputs

@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>이상기상과 상권 매출</title>
+<!-- 라이브러리와 글꼴은 vendor/에 있어 인터넷 없이 열린다 (vendor/SOURCES.txt). 배경지도만 인터넷(OpenFreeMap)에서 불러온다 -->
+<link href="vendor/fonts/noto-sans-kr.css" rel="stylesheet">
+<link href="vendor/maplibre-gl/maplibre-gl.css" rel="stylesheet">
+<link href="style.css" rel="stylesheet">
+<script src="vendor/maplibre-gl/maplibre-gl.js"></script>
+<script src="vendor/echarts/echarts.min.js"></script>
+<script src="data/data.js"></script>
+</head>
+<body>
+<header>
+  <div class="title">
+    <h1>이상기상과 상권 매출 <span class="sub">강남구 · 춘천시, 2025년 7~12월</span></h1>
+    <p class="note">지역 값은 신한카드 결제 기준 실제 값, 상권·행정동 값은 모두 <b class="est">추정</b>입니다. 모든 결과는 탐색적입니다.</p>
+  </div>
+  <div class="head-right">
+    <span id="modelId" class="badge model"></span>
+    <div class="region-switch" id="regionSwitch"></div>
+  </div>
+</header>
+<div id="dummyBanner" class="dummy-banner"></div>
+<div id="defNote" class="def-note"></div>
+<nav id="tabs">
+  <button data-tab="t1" class="on">1. 지원 대상 찾기</button>
+  <button data-tab="t2">2. 우리 상권</button>
+  <button data-tab="t3">3. 날씨와 매출의 관계</button>
+  <button data-tab="t4">4. 날짜로 보기</button>
+  <button data-tab="t5">5. 방법과 한계</button>
+</nav>
+<div id="errbox" class="errbox"></div>
+<main>
+<!-- 탭 1. 지원 대상 찾기 (정책 담당자) -->
+<section id="t1" class="tab on">
+  <div class="grid">
+    <div class="map-wrap" id="wrap1"><div id="map1" class="map"></div><div id="legend1" class="map-legend"></div></div>
+    <div class="side">
+      <div class="card"><div class="card-h"><span>시나리오</span></div><div id="scen1"></div></div>
+      <div class="ctlrow" id="view1"></div>
+      <div id="note1" class="warn"></div>
+      <div class="card"><div class="card-h"><span id="detail1Title">지역 전체</span><span id="detail1Badge" class="badge"></span></div><div id="detail1"></div></div>
+      <div class="card"><div class="card-h"><span id="rank1Title">순위</span><label class="inline">기준 <select id="rank1By"></select></label></div><div id="rank1" class="list"></div></div>
+    </div>
+  </div>
+  <p class="foot" id="foot1"></p>
+</section>
+
+<!-- 탭 2. 우리 상권 (소상공인) -->
+<section id="t2" class="tab">
+  <div class="grid">
+    <div class="map-wrap" id="wrap2"><div id="map2" class="map"></div><div class="map-hint">상권을 누르면 선택, 빈 곳을 누르면 지역 전체</div></div>
+    <div class="side">
+      <div class="filters">
+        <label>상권 <select id="f2Market"></select></label>
+        <label>업종 묶음 <select id="f2Group"></select></label>
+      </div>
+      <div class="card"><div class="card-h"><span id="p2Title">시나리오별 예상 변화</span><span id="p2Badge" class="badge"></span></div><div id="preset2"></div></div>
+      <div class="card"><div class="card-h"><span>직접 조정</span><span class="badge">점추정</span></div><div id="scen2"></div><div id="direct2" class="direct-out"></div></div>
+      <div class="card"><div class="card-h"><span id="c2Title">매출 추이</span><span id="c2Badge" class="badge"></span></div>
+        <div class="filters"><label>연령대 <select id="f2Age"></select></label></div>
+        <div id="chart2" class="chart"></div>
+        <div class="legend-row"><span class="sw heat"></span>폭염일 <span class="sw rain"></span>강수일 <span class="sw humid"></span>고습도일</div></div>
+      <div class="card"><div class="card-h"><span>대응 카드</span></div><div id="cards2"></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- 탭 3. 날씨와 매출의 관계 (심사위원) -->
+<section id="t3" class="tab">
+  <div class="filters top3"><label>업종 묶음 <select id="f3Group"></select></label><span id="badge3" class="badge"></span></div>
+  <div class="grid">
+    <div class="card"><div class="card-h"><span>기온 반응 곡선: 기준 기온 대비 매출 변화 (%), 강수 없음</span></div><div id="chart3a" class="chart tall"></div><div id="note3a" class="foot"></div></div>
+    <div class="card"><div class="card-h"><span>강수 효과 (%)</span></div><div id="chart3b" class="chart tall"></div><div id="note3b" class="foot"></div></div>
+  </div>
+  <div class="grid">
+    <div class="card"><div class="card-h"><span id="c3cTitle">184일 실제 매출과 M3 적합값</span><span class="badge">지역 합계</span></div><div id="chart3c" class="chart"></div>
+      <div class="legend-row"><span class="sw heat"></span>폭염일 <span class="sw rain"></span>강수일</div><div id="note3c" class="foot"></div></div>
+    <div class="card"><div class="card-h"><span>교차검증 성능 (이상기상일 log 매출 절대오차 평균, 작을수록 좋음)</span></div><div id="cv3"></div></div>
+  </div>
+</section>
+
+<!-- 탭 4. 날짜로 보기 (위 = 그날 실제 비교, 아래 = 시나리오 예측. 두 지도의 카메라는 함께 움직인다) -->
+<section id="t4" class="tab">
+  <div class="card dv-top">
+    <div class="dv-date"><button id="dvPlay" class="small-btn">재생</button><span id="dvSpans"></span>
+      <input type="range" id="dvSlider" min="0" max="183" step="1" value="0"></div>
+    <div id="dvInfo" class="dv-info"></div>
+    <div id="dvPresets" class="seg dv-presets"></div>
+  </div>
+  <div class="grid">
+    <div class="dv-maps">
+      <div class="map-wrap half" id="wrap4a"><div id="map4a" class="map"></div>
+        <div class="map-title">그날 <span class="badge">모형 아닌 실제 비교</span> <span id="dvBadge" class="badge est">추정(배분)</span></div>
+        <div id="legend4a" class="map-legend"></div></div>
+      <div class="map-wrap half" id="wrap4b"><div id="map4b" class="map"></div>
+        <div class="map-title">시나리오 <span class="badge">M3 예측</span> <span id="dvBadge2" class="badge est">추정(배분)</span></div>
+        <div id="legend4b" class="map-legend"></div></div>
+    </div>
+    <div class="side">
+      <div class="ctlrow" id="dvView"></div>
+      <div class="hint" id="dvNormalNote"></div>
+      <div class="card"><div class="card-h"><span>시나리오 (아래 지도)</span><span class="badge">점추정</span></div><div id="dvScen" class="scen"></div></div>
+      <div class="card"><div class="card-h"><span>비교</span><span class="badge">그날 실제 날씨 대비</span></div><div id="dvBox" class="dv-box"></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- 탭 5. 방법과 한계 -->
+<section id="t5" class="tab">
+  <div class="doc" id="doc"></div>
+</section>
+
+</main>
+<script src="app.js"></script>
+</body>
+</html>
