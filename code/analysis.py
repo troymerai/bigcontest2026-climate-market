@@ -1248,6 +1248,73 @@ def group_effects(cfg: dict, eff: pd.DataFrame, draws: dict, weights: pd.DataFra
     return pd.DataFrame(out)
 
 
+CAL_KIND_KR = {"dow": "요일", "month": "월", "is_holiday": "공휴일", "is_chuseok_break": "추석 연휴", "chuseok": "추석 당일 전후",
+               "is_month_end": "월말"}
+
+
+def calendar_terms(cfg: dict, cal: pd.DataFrame, cal_X: pd.DataFrame) -> pd.DataFrame:
+    """달력 항(cal_design의 열)마다 종류(kind), 읽기 쉬운 이름(label), 그 항이 켜지는 날 수(n_day). 날짜와 기준일은 settings.md calendar에서 읽는다.
+    요일은 월요일, 월은 분석 기간의 첫 달이 기준이다 (cal_design이 첫 범주를 뺀다)."""
+    md = lambda d: f"{d.month}/{d.day}"
+    lo, hi = [pd.Timestamp(x) for x in get(cfg, "calendar.chuseok_break")]
+    core = {int(v): pd.Timestamp(k) for k, v in get(cfg, "calendar.chuseok_core").items()}
+    first_month = int(cal["month"].iloc[0])
+    rows = []
+    for name in cal_X.columns:
+        head, _, tail = name.rpartition("_")
+        if head == "dow":
+            kind, label = "dow", f"{'월화수목금토일'[int(tail)]}요일 (월요일 대비)"
+        elif head == "month":
+            kind, label = "month", f"{int(tail)}월 ({first_month}월 대비)"
+        elif head == "chuseok":
+            kind, label = "chuseok", f"추석 당일 전후 {md(core[int(tail)])} (공휴일·추석 연휴 효과에 더해지는 몫)"
+        elif name == "is_holiday":
+            kind, label = name, "공휴일 (공휴일이 아닌 날 대비)"
+        elif name == "is_chuseok_break":
+            kind, label = name, f"추석 연휴 {md(lo)}~{md(hi)} (연휴가 아닌 날 대비)"
+        elif name == "is_month_end":
+            kind, label = name, f"월말 {get(cfg, 'calendar.month_end_from_day')}일부터 (그 전 날 대비)"
+        else:
+            raise ValueError(f"모르는 달력 항: {name}")
+        rows.append({"term": name, "kind": CAL_KIND_KR[kind], "label": label, "n_day": int(cal_X[name].sum())})
+    return pd.DataFrame(rows)
+
+
+def calendar_effects(cfg: dict, df: pd.DataFrame, cal_X: pd.DataFrame, rng) -> tuple[pd.DataFrame, dict]:
+    """칸마다 주 모형 M3의 달력 항 계수를 효과(%)로 바꾼다 (탐색적). cell_effects와 같은 사양이다(m3_cell_fit: 같은 설계 행렬·스플라인·벌점 선택).
+    반환: (칸마다 한 행: cell, n, gam_alpha, m3_<달력 항>, 같은 사양인지 보는 m3_rain, 추출값 {(칸, 달력 항): log 효과 1,000개}).
+    group_effects에 그대로 넣어 매출 가중 평균과 95% 구간을 만든다. 칸마다 따로 다시 맞추므로 cell_effects의 결과는 바뀌지 않는다."""
+    ndraw = get(cfg, "model.gam")["heat_effect_ci_draws"]
+    pct = lambda v: (np.exp(v) - 1) * 100
+    rows, draws = [], {}
+    for cell, sub in df[df["y"].notna()].groupby("cell", sort=True):
+        f = m3_cell_fit(cfg, sub, cal_X)
+        r = {"cell": cell, "n": f["n"], "gam_alpha": f["alpha"]}
+        for k in ("region", "industry", "industry_group", "age"):
+            if k in sub:
+                r[k] = sub[k].iloc[0]
+        for j, name in enumerate(f["names"]):
+            if name in cal_X.columns:
+                b, se = f["par"][j], float(np.sqrt(f["cov"][j, j]))
+                draws[(cell, name)] = rng.normal(b, se, ndraw)
+                r[f"m3_{name}"] = pct(b)
+            elif name == "rain":
+                r["m3_rain"] = pct(f["par"][j])
+        rows.append(r)
+    return pd.DataFrame(rows), draws
+
+
+def calendar_effect_table(cfg: dict, cal: pd.DataFrame, cal_X: pd.DataFrame, eff: pd.DataFrame, draws: dict, weights: pd.DataFrame,
+                          by: list[str]) -> pd.DataFrame:
+    """calendar_effects의 칸 효과를 group_effects와 같은 방식(칸 매출 가중 평균, 추출값으로 95% 구간)으로 모으고 달력 항 이름을 붙인다.
+    반환 열: by, term, kind, label, n_day(그 항이 켜지는 날 수), n_cell, effect, lo, hi (효과와 구간은 %)."""
+    g = group_effects(cfg, eff, draws, weights, by, list(cal_X.columns)).rename(columns={"event": "term"})
+    g = g.merge(calendar_terms(cfg, cal, cal_X), on="term")
+    order = {t: i for i, t in enumerate(cal_X.columns)}
+    g = g.sort_values(by + ["term"], key=lambda s: s.map(order) if s.name == "term" else s, kind="stable").reset_index(drop=True)
+    return g[by + ["term", "kind", "label", "n_day", "n_cell", "effect", "lo", "hi"]]
+
+
 def support_subway(cfg: dict, cal: pd.DataFrame, dx: pd.DataFrame, cal_X: pd.DataFrame) -> pd.DataFrame:
     """지하철 승하차(공식 데이터셋 05) 보조 표: 지역마다 log(승하차_d) = 달력 + 이상기상 (Newey–West). 검정 묶음에는 넣지 않는다."""
     import statsmodels.api as sm
