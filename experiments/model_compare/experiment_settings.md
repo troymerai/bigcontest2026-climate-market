@@ -6,6 +6,7 @@
 - 회의에서 채택된 값은 그때 `settings.md`와 `code/common.py`에 등록하고 `preregistration.md` 10절에 적습니다.
 - 값마다 근거와 "결과를 본 뒤에 정했는가"를 주석으로 적습니다. `결정`이라고 적힌 값은 태윤이 승인한 것이고 `제안`은 승인 전입니다. 왜 그렇게 정했는지는 `decisions.md`, 숫자는 `reports/STOP1.md`에 있습니다.
 - 공통 업종 18개의 정의는 `experiments/team_tables/`의 표 세 개(`common_industries.csv`, `gg_industry_ksic.csv`, `gn_industry_excluded.csv`)입니다(2026-10-05 팀 결정).
+  2026-10-09에 종합병원을 빼 그 표들은 지금 17개 업종입니다(`decisions.md` D9). 이 실험의 저장된 결과와 보고(STOP1·STOP2)는 18개 업종 기준이고, 스크립트를 다시 돌리면 17개 업종으로 계산됩니다.
 
 ```yaml
 meta:
