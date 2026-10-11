@@ -36,6 +36,9 @@
 - **상권 배분 가중치 α (2026-10-11, 태윤 결정).** `experiments/` 폴더의 실험 설정 두 개(경기 검증 자료의 규칙, α 검증과 적용의 규칙)를 메인 설정의 `allocation_alpha` 절로 합쳤습니다. 값은 그대로 옮겼습니다.
   13 노트북의 상권 배분을 점포 비중만 쓰는 방식에서 α를 섞는 방식으로 바꿨습니다(`market_area.allocation = store_and_flow_alpha`). 2026-10-05의 결정 D5(점포 비중 그대로)를 바꾼 것이고, 결과를 본 뒤의 결정입니다(`docs/allocation/decisions.md` D10).
   공식 데이터셋 16(경기 유동인구)을 `paths.raw.gg_flow`로 등록했습니다. 스크립트는 `code/allocation/`, 팀 공유 표는 `code/team_tables/`, 팀의 R 코드와 결과표는 `docs/team_modeling/`으로 옮겼습니다.
+- **짝 지역 재학습 (2026-10-11, 랩미팅 뒤 태윤 지시).** 강남·춘천의 예측 오차를 낮추려는 실험의 정의값을 메인 설정의 `pair_region` 절로 더했습니다
+  (경기에서 쓰는 해, 후보 시와 관측소, 강남·춘천 날짜를 나누는 방법, 짝 지역 고르기와 튜닝의 규칙, 성능을 나란히 보는 업종 집합). 그전부터 있던 정의값은 바꾸지 않았고,
+  노트북 01~14와 웹페이지는 이 절을 읽지 않습니다. 스크립트는 `code/pair_region/`, 설명은 `docs/pair_region/`에 있습니다.
 - **입력은 공식 데이터셋(`dataset/raw`의 01~16)뿐입니다.** 12·13(경기 카드소비·기상관측)은 2026-09-29 팀 결정으로 채택했습니다.
   14(소상공인시장진흥공단 상가(상권)정보 경기 9개 시, 2025년 6·10·12월)는 2026-10-03 태윤 결정으로 등록했습니다. 개인이 따로 받은 자료는 쓰지 않습니다.
   15(강남·춘천 지하철·철도역 위치, OpenStreetMap 2025-12-31)는 2026-10-03 태윤 결정으로 전달 폴더에서 뽑아 등록했습니다. 웹 지도 표시에만 씁니다.
@@ -704,6 +707,110 @@ modeling:
   # 시나리오를 믿을 만한지: 지역마다 양 끝 값 근처(기온 ±temp_window ℃, 강수 log(1 + mm) ±rain_log_window)를 관측한 날이
   # 각각 min_days일 이상이고 두 값이 관측 범위 안이며, 배경에 든 주가 min_weeks주 이상
   scenario_support: {temp_window: 1.0, rain_log_window: 0.3, min_days: 5, min_weeks: 8}
+
+# -----------------------------------------------------------------------------
+# 짝 지역 재학습 (code/pair_region/의 스크립트, 2026-10-11 랩미팅 뒤 태윤 지시). 노트북 01~14와 웹페이지는 이 절을 읽지 않는다
+#   강남·춘천의 예측 오차(log-MAE)를 낮추려고, 경기 8개 시 전체 대신 강남·춘천과 닮은 경기 지역(짝 지역)을 골라 함께 학습한다
+#   짝 지역 고르기와 튜닝은 강남·춘천의 검증 날짜로만 하고, 시험 날짜는 마지막에 한 번만 쓴다. 결과는 모두 탐색적이다
+#   입력·출력·z-점수 스케일링과 고정 설정 트리(modeling.xgboost, modeling.lightgbm)는 위 modeling 절의 값을 그대로 쓴다
+# -----------------------------------------------------------------------------
+pair_region:
+  # 맞히려는 지역. 지역마다 짝 지역을 따로 고른다
+  targets: ["강남", "춘천"]
+  # 경기 자료에서 쓰는 해. 2022년은 코로나 영향이 남아 있다고 보아 뺀다 (랩미팅 2026-10-11)
+  gyeonggi_years: [2023, 2024, 2025]
+  candidates:
+    # 주 분석 8개 시(gyeonggi.cities.main)에 더해 보는 시와 그 시의 기온·강수 관측소 (받은 기상 자료, 공식 데이터셋 13에 있는 지점만)
+    #   용인은 시 안의 관측소. 부천·과천은 받은 자료에 시 안의 관측소가 없어 가장 가까운 이웃 시의 관측소(광명 437, 안양 434)
+    extra_cities:
+      용인시: {primary: 549, fill_from: 119}
+      부천시: {primary: 437, fill_from: 108}
+      과천시: {primary: 434, fill_from: 119}
+    # 후보에서 뺀 시와 이유 (기록용)
+    excluded_cities:
+      이천시: "받은 기상 자료에 이천이나 가까운 시의 관측소가 없음"
+      여주시·김포시·남양주시·성남시·연천군·의정부시·파주시: "카드 자료가 2026년 1~3월뿐이라 7~12월이 없음"
+    # 주 관측소가 시 중심에서 이 거리(km)보다 멀면 그 시를 뺀다. 기존 8개 시에서 가장 먼 값(포천 12.6km)과 같게 둔다
+    max_station_km: 12.6
+    # 시 × 해마다, 주 관측소의 7~12월 기온이 빈 시각 비율이 이 값보다 크면 그 해를 뺀다
+    #   기존 8개 시에서 받아들인 가장 큰 값이 안양 2023년 0.233이고, 용인을 주 분석에서 뺀 이유였던 2025년은 0.542다
+    max_missing_hour_share: 0.25
+    # 후보의 단위. 구·행정동은 행정동 × 업종 × 날 표(allocation_alpha.gyeonggi_validation.cities의 시)가 있는 시에서만 만든다
+    units: ["시", "구", "행정동"]
+    # 후보는 공통 업종이 모두 분석에 쓰는 칸(매출 0인 날 비중이 card.age.sparse_zero_day_share 이하)이어야 한다
+    require_all_industries: true
+  # 강남·춘천 184일을 나누는 방법: 월마다 날짜의 test_share를 시험용으로 떼고, 나머지를 월 층화 n_folds겹으로 나눈다
+  #   같은 날짜의 모든 지역·업종은 같은 쪽에 들어간다. 짝 지역의 같은 날짜 행도 학습에서 함께 뺀다
+  split:
+    test_share: 0.2
+    n_folds: 5
+    seed: 2026
+    strata: ["month"]
+  # 짝 지역 고르기: 고정 설정 LightGBM(modeling.lightgbm)으로 "지역 + 후보"를 학습해 그 지역의 검증 log-MAE를 본다
+  search:
+    top_singles: 20          # 후보를 하나씩 붙여 본 뒤 좋은 순서로 이만큼만 조합에 쓴다
+    max_partners: 5          # 가장 좋은 후보에서 시작해 하나씩 더한다. 짝 지역은 이 개수까지
+    # 하나를 더했을 때 줄어든 log-MAE가 그 차이의 표준오차(날짜 단위) × 이 값보다 커야 더한다 (우연히 좋아 보이는 후보를 걸러 내려고)
+    min_gain_in_se: 1.0
+    # 같은 시 안에서 겹치는 단위(시와 그 구·행정동, 구와 그 행정동)는 함께 쓰지 않는다 (같은 매출을 두 번 넣지 않으려고)
+    no_overlap: true
+    # 고른 뒤 확인: 검증 날짜의 겹을 이 씨앗들로 다시 나눠도 고른 조합이 기준보다 나은지 본다 (시험 날짜는 그대로)
+    recheck_fold_seeds: [1, 2, 3]
+    # 모델의 난수 씨앗만 이 값들로 바꿔 다시 돌려, 씨앗에 따라 log-MAE가 얼마나 흔들리는지 본다 (final_report.py)
+    noise_seeds: [1, 2, 3, 4, 5]
+  # 튜닝: Optuna(TPE)로 모델마다 n_trials번. 목표는 검증 log-MAE
+  tuning:
+    n_trials: 50
+    seed: 2026
+    n_threads: 3             # 모델 하나가 쓰는 스레드 수 (검증 겹 5개를 동시에 돌린다)
+    # 고정한 값: 나무 수. 학습률을 찾으므로 나무 수는 고정한다
+    n_trees: {random_forest: 500, gradient_boosting: 1000, xgboost: 1000, lightgbm: 1000, catboost: 1000}
+    # 고정한 값: 그 밖의 것. CatBoost는 범주형 입력(지역·업종·요일·월)의 값이 적어 모두 0/1 열로 편다(원-핫).
+    #   기본 방식(범주마다 목표 평균으로 바꾸는 방식)은 같은 자료에서 검증 log-MAE가 0.24로 나쁘고 20배 느렸다 (2026-10-12 확인, 강남)
+    fixed:
+      catboost: {one_hot_max_size: 255}
+    # 찾는 값의 범위. {low, high}는 그 사이, log: true면 로그 눈금, int: true면 정수, choices는 고르는 값
+    #   이름은 파이썬 패키지의 이름이다. R 패키지 이름과의 대응은 docs/pair_region/하이퍼파라미터_역할.md
+    space:
+      random_forest:
+        # 범주형을 0/1 열로 펴므로 나무가 얕으면 업종을 다 가르지 못한다 (깊이 11에서 검증 log-MAE 0.44, 깊이 30에서 0.16. 2026-10-12 확인, 강남)
+        max_depth: {low: 15, high: 40, int: true}
+        min_samples_leaf: {low: 1, high: 20, int: true}
+        max_features: {low: 0.2, high: 1.0}
+      gradient_boosting:
+        loss: {choices: ["squared_error", "absolute_error"]}
+        learning_rate: {low: 0.01, high: 0.2, log: true}
+        max_leaf_nodes: {low: 7, high: 127, int: true}
+        min_samples_leaf: {low: 5, high: 60, int: true}
+        l2_regularization: {low: 0.001, high: 10.0, log: true}
+      xgboost:
+        objective: {choices: ["reg:squarederror", "reg:absoluteerror"]}
+        eta: {low: 0.01, high: 0.2, log: true}
+        max_depth: {low: 3, high: 12, int: true}
+        min_child_weight: {low: 1, high: 20, int: true}
+        subsample: {low: 0.6, high: 1.0}
+        colsample_bytree: {low: 0.6, high: 1.0}
+        lambda: {low: 0.001, high: 10.0, log: true}
+      lightgbm:
+        objective: {choices: ["regression", "regression_l1"]}
+        learning_rate: {low: 0.01, high: 0.2, log: true}
+        num_leaves: {low: 7, high: 127, int: true}
+        min_data_in_leaf: {low: 5, high: 60, int: true}
+        bagging_fraction: {low: 0.6, high: 1.0}
+        feature_fraction: {low: 0.6, high: 1.0}
+        lambda_l2: {low: 0.001, high: 10.0, log: true}
+      catboost:
+        loss_function: {choices: ["RMSE", "MAE"]}
+        learning_rate: {low: 0.01, high: 0.2, log: true}
+        depth: {low: 4, high: 8, int: true}
+        l2_leaf_reg: {low: 1.0, high: 10.0, log: true}
+  # 성능을 나란히 보는 업종 집합 (2026-10-11 태윤 결정). 값은 그 집합에서 빼는 공통 업종
+  #   15개: 날씨 영향이 작은 두 업종을 뺌 (08 노트북 시나리오 효과에서 비 0→10mm의 경기 중앙값이 −1.1%, +0.4%)
+  #   13개: 강남·춘천에서 예측 오차가 큰 네 업종을 뺌 (09 노트북 겹 밖 예측의 업종별 log-MAE가 0.2를 넘는 업종)
+  industry_sets:
+    "17개": []
+    "15개": ["오락시설", "일반 의료"]
+    "13개": ["가정·생활용품 소매", "가전 소매", "자동차 서비스", "숙박"]
 
 # -----------------------------------------------------------------------------
 # 가설 검정 규칙 (preregistration.md 4절). v1 구현 예정
