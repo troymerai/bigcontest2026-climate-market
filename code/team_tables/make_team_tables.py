@@ -1,17 +1,18 @@
 """팀 공유용 분석 표 만들기: "지역 × 공통 업종 × 날" 표 하나에 카드 매출, 나눠 본 매출(연령대·성별·시간대), 달력, 날씨, 분석 표시를 담는다.
 
     conda activate 26bigcontest
-    python experiments/team_tables/make_team_tables.py
+    python code/team_tables/make_team_tables.py
 
 - 한 행 = 지역 × 공통 업종 × 날. 강남·춘천(대회 제공 카드 데이터)과 경기 8개 시(경기도 시군 민간데이터 카드소비)를 한 파일에 넣는다.
-- 공통 업종 = 두 자료의 업종을 한국표준산업분류(KSIC) 11차 소분류로 모은 뒤, 두 자료의 범위가 맞도록 한쪽에만 있는 업종을 뺀 것 (2026-10-05 팀 결정, 18개).
+- 공통 업종 = 두 자료의 업종을 한국표준산업분류(KSIC) 11차 소분류로 모은 뒤, 두 자료의 범위가 맞도록 한쪽에만 있는 업종을 뺀 것
+  (2026-10-05 팀 결정 18개. 2026-10-09에 종합병원을 빼 17개: 점포 수와 유동인구로 상권에 나눌 근거가 약해서).
   이 폴더의 표 세 개가 정한다 (settings.md는 건드리지 않는다. 실험 동안 새 값은 실험 폴더에 따로 두기로 했다):
-  - common_industries.csv      공통 업종 18개의 이름과 바탕이 되는 KSIC 소분류
+  - common_industries.csv      공통 업종의 이름과 바탕이 되는 KSIC 소분류
   - gg_industry_ksic.csv       경기 업종 → 소분류. ksic_group이 '-'인 업종은 공통 업종에 넣지 않는다
   - gn_industry_excluded.csv   강남·춘천 카드 업종 가운데 공통 업종에 넣지 않는 것. 나머지는 settings.md card.industry_map의 소분류를 그대로 따른다
 - 연령대·성별·시간대는 행으로 나누지 않고 열로 붙인다(행으로 나누면 더할 때 같은 매출을 두 번 세기 쉽다).
 - 매출은 새로 추정하지 않고 더하기만 한다. 달력·날씨·이상기상 표시는 분석 함수(code/analysis.py)가 만드는 값이고, 그 정의값은 모두 settings.md에서 읽는다.
-- 결과: dataset/results/experiments/team_tables/ (카드 값이 들어 있어 git에 올리지 않는다. 팀 드라이브로만 나눈다)
+- 결과: dataset/results/team_tables/ (카드 값이 들어 있어 git에 올리지 않는다. 팀 드라이브로만 나눈다)
   - 지역_업종_날.csv, 지역_업종_날.parquet
   - 업종_대응표.csv: 두 자료의 원래 업종이 어느 공통 업종에 들어갔는지 (매출 비중, 넣거나 뺀 이유)
   - 열_설명.md
@@ -34,7 +35,7 @@ import common  # noqa: E402
 
 T0 = time.time()
 cfg = common.load()
-OUT = common.paths()["results_dir"] / "experiments" / "team_tables"
+OUT = common.paths()["results_dir"] / "team_tables"
 OUT.mkdir(parents=True, exist_ok=True)
 NAME = "지역_업종_날"
 
@@ -314,7 +315,7 @@ dropped_txt = ", ".join(GN_DROPPED + GG_DROPPED)
 trimmed_txt = ", ".join(CNAME[k] for k in TRIMMED)
 doc = f"""# 팀 공유용 분석 표: 열 설명
 
-만든 것: `experiments/team_tables/make_team_tables.py` ({pd.Timestamp.now():%Y-%m-%d %H:%M}). 다시 만들려면 저장소 맨 위에서 `python experiments/team_tables/make_team_tables.py`.
+만든 것: `code/team_tables/make_team_tables.py` ({pd.Timestamp.now():%Y-%m-%d %H:%M}). 다시 만들려면 저장소 맨 위에서 `python code/team_tables/make_team_tables.py`.
 
 파일은 `{NAME}` 하나입니다({len(t):,}행 × {t.shape[1]}열, csv {MB['csv']:.0f}MB). 같은 내용의 `.parquet`({MB['parquet']:.0f}MB)가 함께 있고 더 빨리 읽힙니다.
 
@@ -341,7 +342,7 @@ t = pd.read_csv("{NAME}.csv", encoding="utf-8-sig", dtype={{"ksic_group": str}},
 | `업종_대응표.csv` | 두 자료의 원래 업종이 어느 공통 업종에 들어갔는지(업종마다 매출 비중, 넣거나 뺀 이유) |
 | `열_설명.md` | 이 글 |
 
-아래에 나오는 `experiments/team_tables/…`, `dataset/processed`, `settings.md`는 이 폴더가 아니라 프로젝트 저장소에 있습니다. 표를 쓰기만 할 때는 없어도 됩니다.
+아래에 나오는 `code/team_tables/…`, `dataset/processed`, `settings.md`는 이 폴더가 아니라 프로젝트 저장소에 있습니다. 표를 쓰기만 할 때는 없어도 됩니다.
 
 ## 공통 업종 {len(COMMON)}개
 
@@ -354,7 +355,7 @@ t = pd.read_csv("{NAME}.csv", encoding="utf-8-sig", dtype={{"ksic_group": str}},
 - 공통 업종은 한국표준산업분류(KSIC) 11차 소분류를 바탕으로 하되, 두 자료의 범위를 맞추려고 한쪽에만 있는 업종은 뺐습니다. 그래서 소분류 전체와 똑같지는 않습니다
   (예: "화장품·의약품 소매"는 소분류 "기타 상품 전문 소매업" 가운데 화장품과 약국만입니다).
 - 강남·춘천 업종의 소분류는 `settings.md`의 `card.industry_map`(노트북과 같음)을 따랐고, 경기 업종의 소분류는 업종 이름만 보고 정한 것이라 모두 [추론]입니다.
-  정한 내용은 저장소의 `experiments/team_tables/` 아래 `common_industries.csv`, `gg_industry_ksic.csv`, `gn_industry_excluded.csv`에 있습니다.
+  정한 내용은 저장소의 `code/team_tables/` 아래 `common_industries.csv`, `gg_industry_ksic.csv`, `gn_industry_excluded.csv`에 있습니다.
 - **같은 공통 업종이라도 두 자료의 범위가 똑같지는 않습니다.** 특히 다음 경기 업종은 어긋날 수 있습니다(이유는 `업종_대응표.csv`): {weak_txt}.
   "연료"는 강남·춘천이 LPG가스를 분석에서 빼서 주유소만 있는데, 경기는 연료 업종이 하나뿐이라 가스·가정용 연료가 섞여 있을 수 있습니다.
 {('- 모든 지역에 있지 않은 공통 업종: ' + ', '.join(missing) + '.') if missing else '- 공통 업종 ' + str(len(COMMON)) + '개는 ' + str(len(REGIONS)) + '개 지역에 모두 있습니다.'}
@@ -364,7 +365,7 @@ t = pd.read_csv("{NAME}.csv", encoding="utf-8-sig", dtype={{"ksic_group": str}},
 - 강남·춘천: 분석 업종 {rows_all['industry'].nunique()}개 가운데 {rows_all['industry'].nunique() - N_IN['강남·춘천']}개가 없습니다.
   - 경기에서 그 소분류에 넣은 업종이 없는 것: {gn_only_txt}.
   - 범위를 맞추려고 뺀 것: {gx_txt}. 경기에 짝이 되는 업종이 없거나, 경기에서 짝이 되는 업종을 뺐기 때문입니다.
-- 경기: 분석 업종 {len(mp)}개 가운데 {len(gg_out)}개가 없습니다(이름이 여러 분류에 걸쳐 있음): {gg_out_txt}.
+- 경기: 분석 업종 {len(mp)}개 가운데 {len(gg_out)}개가 없습니다: {gg_out_txt}. 대부분 이름이 여러 분류에 걸쳐 있어 뺐고, 업종마다의 이유는 `업종_대응표.csv`에 있습니다.
 - 그래서 이 표의 매출을 지역별로 다 더해도 그 지역의 분석 매출 전체가 되지 않습니다. 분석 매출 가운데 이 표에 든 비중: {cover_txt}.
 - 두 자료 모두 처음부터 분석에서 뺀 업종(공공기관, 교육비, 공과금, 비대면 결제, 고액 거래 등)도 없습니다.
 

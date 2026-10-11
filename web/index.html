@@ -16,7 +16,7 @@
 <header>
   <div class="title">
     <h1>이상기상과 상권 매출 <span class="sub">강남구 · 춘천시, 2025년 7~12월</span></h1>
-    <p class="note">지역 값은 신한카드 결제 기준 실제 값, 상권·행정동 값은 모두 <b class="est">추정</b>입니다. 같은 방법을 행정동별 실제 매출이 있는 경기 9개 시에서 시험하면 업종별로는 매출의 약 30%, 행정동 합계로는 약 18%가 실제와 다른 동에 나뉩니다. 모든 결과는 탐색적입니다.</p>
+    <p class="note">지역 값은 신한카드 결제 기준 실제 값, 상권·행정동 값은 모두 <b class="est">추정</b>입니다. 나누는 방법(점포 비중과 유동인구 비중을 섞음)을 행정동별 실제 매출이 있는 경기 9개 시에서 시험하면, 오차(Σ|나눈 값 − 실제| ÷ Σ실제)가 날·행정동·업종 단위로 57.1%, 행정동 하루 매출 합계로 33.0%입니다. 모든 결과는 탐색적입니다.</p>
   </div>
   <div class="head-right">
     <span id="modelId" class="badge model"></span>
@@ -79,7 +79,7 @@
   <div class="grid">
     <div class="card"><div class="card-h"><span id="c3cTitle">184일 실제 매출과 M3 적합값</span><span class="badge">지역 합계</span></div><div id="chart3c" class="chart"></div>
       <div class="legend-row"><span class="sw heat"></span>폭염일 <span class="sw rain"></span>강수일</div><div id="note3c" class="foot"></div></div>
-    <div class="card"><div class="card-h"><span>교차검증 성능 (이상기상일 log 매출 절대오차 평균, 작을수록 좋음)</span></div><div id="cv3"></div></div>
+    <div class="card"><div class="card-h"><span>예측 성능: 다섯 모델 비교 (WAPE·log-MAE, 작을수록 좋음)</span></div><div id="cv3"></div></div>
   </div>
 </section>
 

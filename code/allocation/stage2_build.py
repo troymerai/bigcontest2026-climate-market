@@ -1,9 +1,9 @@
-"""Stage 2 (파일 만들기): 배분 검증에 쓰는 표를 승인된 규칙(experiment_settings.md, decisions.md D1~D4)으로 만든다.
+"""경기 검증용 표 만들기: 배분 검증에 쓰는 표를 승인된 규칙(settings.md allocation_alpha.gyeonggi_validation, docs/allocation/decisions.md D1~D4)으로 만든다.
 
     conda activate 26bigcontest
-    python experiments/model_compare/stage2_build.py      (flow16.py, card_dong.py 다음에. 약 1분)
+    python code/allocation/stage2_build.py      (flow16.py, card_dong.py 다음에. 약 1분)
 
-결과 (dataset/results/experiments/model_compare/stage2/, git에 올리지 않는다):
+결과 (dataset/results/allocation/경기_검증용_표/, git에 올리지 않는다):
   alloc_sales.parquet           시 × 행정동 × 공통 업종 × 날의 카드 매출 (실제값. 검증에서 맞히려는 값)
   alloc_city_age_sales.parquet  시 × 공통 업종 × 연령대 × 날의 카드 매출 (연령별로 나누는 방식의 입력)
   alloc_stores.parquet          시 × 행정동 × 공통 업종의 점포 수 (상가정보 2025년 6월)
@@ -25,7 +25,7 @@ import analysis  # noqa: E402
 T0 = time.time()
 cfg, exp = common.load(), X.load_exp()
 G = common.get(cfg, "gyeonggi")
-S1, S2 = X.out_dir("stage1"), X.out_dir("stage2")
+S1, S2 = X.out_dir("경기_행정동_요약"), X.out_dir("경기_검증용_표")
 ALLOC, A = exp["allocation"]["cities"], exp["allocation"]
 XW, START = A["dong_crosswalk"], A["city_start_month"]
 TEAM = X.HERE.parent / "team_tables"
@@ -134,13 +134,13 @@ print(f"유동인구: {len(fl):,}행. 쓰는 모든 시·날에서 행정동이 
 tl = lambda x: str(x).replace("~", "\\~")
 doc = f"""# 데이터 사전: 배분 검증에 쓰는 표 (Stage 2)
 
-만든 것: `experiments/model_compare/stage2_build.py` ({pd.Timestamp.now():%Y-%m-%d %H:%M}). 규칙은 `experiments/model_compare/experiment_settings.md`, 정한 이유는 `decisions.md`.
+만든 것: `code/allocation/stage2_build.py` ({pd.Timestamp.now():%Y-%m-%d %H:%M}). 규칙은 `settings.md`의 `allocation_alpha.gyeonggi_validation`, 정한 이유는 `decisions.md`.
 카드 값이 들어 있어 git에 올리지 않습니다.
 
 - 시: {', '.join(ALLOC)} (배분 검증 9개 시)
 - 날: 주 분석 기간({NEED.min():%Y-%m-%d}\\~{NEED.max():%Y-%m-%d}의 7\\~12월). 시흥·화성은 {tl(min(START.values()))}부터(D1). 모두 {len(days):,} 시·날
 - 행정동: 카드 자료의 코드(8자리). 유동인구의 옛 코드 {len(XW)}개는 카드의 코드로 이었습니다(D1)
-- 업종: 공통 업종 {len(COMMON)}개. 열 `g`는 바탕이 되는 KSIC 소분류 코드이고 이름은 `experiments/team_tables/common_industries.csv`
+- 업종: 공통 업종 {len(COMMON)}개. 열 `g`는 바탕이 되는 KSIC 소분류 코드이고 이름은 `code/team_tables/common_industries.csv`
 
 | 파일 | 한 행 | 열 | 행 수 |
 |---|---|---|---|

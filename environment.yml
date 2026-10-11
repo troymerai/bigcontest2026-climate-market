@@ -26,3 +26,7 @@ dependencies:
   - ipython=9.15.0
   - nbformat=5.11.0
   - nbclient=0.11.0
+  # 팀 모델링(노트북 09·11, code/modeling.py)의 트리 모델. 2026-10-05에 이 환경에 설치한 것을 2026-10-11에 여기 적었다.
+  # xgboost는 CPU용 빌드로 고정한다 (GPU용 빌드가 잡히면 다른 패키지가 따라 바뀐다)
+  - py-xgboost=3.2.0=cpu_py311*
+  - lightgbm=4.7.0

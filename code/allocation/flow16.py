@@ -1,19 +1,19 @@
 """공식 데이터셋 16번(경기도 시군 민간데이터 유동인구_행정동 단위 집계)을 한 번 훑어 형식을 맞추고 요약을 만든다.
 
     conda activate 26bigcontest
-    python experiments/model_compare/flow16.py            # 전체
-    python experiments/model_compare/flow16.py --limit 2  # 월별 zip 2개만 (시간 재기)
+    python code/allocation/flow16.py            # 전체
+    python code/allocation/flow16.py --limit 2  # 월별 zip 2개만 (시간 재기)
 
 - 달마다 형식이 달라(파일 이름, 인코딩, 열 이름의 빈칸·따옴표·W_, 내·외국인 표기, 시간대 자릿수) 읽을 때 하나로 맞춘다.
   시 이름과 날짜는 파일 이름이 아니라 자료의 행정동코드(ADMI_CD 앞 5자리 → settings.md gyeonggi.cities.sgg_codes)와 기준년월일(ETL_YMD)로 정한다.
 - 원자료는 바꾸지 않는다. 압축 안에서 바로 읽고, 파일마다 요약한 뒤 버린다(풀면 4.7GB).
-- 결과 (dataset/results/experiments/model_compare/stage1/):
+- 결과 (dataset/results/allocation/경기_행정동_요약/):
   - flow16_file_checks.csv        파일마다 점검 (인코딩, 형식, 행 수, 날짜 범위, 중복·빈 값)
   - flow16_city_day.parquet       시 × 날: 행 수, 행정동 수, 시간대 수, 인구수 합                 (날짜별로 빠진 곳을 볼 때)
   - flow16_hour_profile.parquet   시 × 달 × 시각 × 내외국인: 인구수 합                          (시간대 모양)
   - flow16_age_profile.parquet    시 × 달 × 내외국인: 성별·5세 구간별 인구수 합                    (연령 모양)
   - flow16_dong_month.parquet     시 × 행정동 × 달: 날 수, 인구수 합                            (행정동코드 대조)
-  - flow16_main_long.parquet      배분 검증 시(experiment_settings.md allocation.cities)의 주 분석 기간: 행정동 × 날 × 시각 × 내외국인 × 성별·5세 구간
+  - flow16_main_long.parquet      배분 검증 시(settings.md allocation_alpha.gyeonggi_validation.cities)의 주 분석 기간: 행정동 × 날 × 시각 × 내외국인 × 성별·5세 구간
 """
 import argparse
 import io
@@ -80,7 +80,7 @@ def main():
     a = ap.parse_args()
     cfg = common.load()
     exp = X.load_exp()
-    out = X.out_dir("stage1" if not a.limit else "stage1_test")
+    out = X.out_dir("경기_행정동_요약" if not a.limit else "경기_행정동_요약_test")
     sgg = X.sgg_to_city(cfg)
     alloc, months = set(exp["allocation"]["cities"]), X.main_months(cfg)
     oz = zipfile.ZipFile(X.raw16())
