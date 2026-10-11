@@ -3,9 +3,9 @@
 시 매출을 w = α·p + (1-α)·q 로 행정동에 나눠 보고 실제 행정동 매출이랑 비교한다.
 p는 점포 비중, q는 유동인구 비중. α=1이면 점포만 쓰는 지금 방식(H1).
 
-실행: python experiments/allocation_alpha/validate_gyeonggi.py   (model_compare/stage2_build.py 돌린 뒤)
-결과: dataset/results/experiments/allocation_alpha/경기_검증/
-설정값은 alpha_settings.md
+실행: python code/allocation/validate_gyeonggi.py   (stage2_build.py 돌린 뒤)
+결과: dataset/results/allocation/경기_검증/
+설정값은 settings.md의 allocation_alpha 절
 """
 import time
 from dataclasses import dataclass
@@ -33,7 +33,7 @@ assert ALPHA_RULES["choice_rule"] == "industry_if_lower_validation_wape"
 assert settings_stage2["flow"]["usual"] == "month_dow"
 assert settings_stage2["flow"]["nationality"] == "all"
 
-STAGE2_DIR = model_compare.out_dir("stage2")
+STAGE2_DIR = model_compare.out_dir("경기_검증용_표")
 OUT_DIR = AC.out_dir(AC.VALIDATION_DIR)
 CITIES = settings_stage2["allocation"]["cities"]
 INDUSTRIES, INDUSTRY_NAME = AC.common_industries()
@@ -407,7 +407,7 @@ for position, industry in enumerate(INDUSTRIES + [ALL_INDUSTRIES]):
 industry_table = pd.DataFrame(industry_rows)
 industry_table.to_csv(OUT_DIR / "검증_WAPE_업종별.csv", index=False, encoding="utf-8-sig")
 
-# 업종별 α를 쓸지 공통 α를 쓸지. 기준은 미리 정해둠(alpha_settings.md): 업종별이 더 낮을 때만 업종별
+# 업종별 α를 쓸지 공통 α를 쓸지. 기준은 미리 정해둠(settings.md allocation_alpha.alpha.choice_rule): 업종별이 더 낮을 때만 업종별
 overall = industry_table[industry_table["industry"].eq(ALL_INDUSTRIES)].iloc[0]
 if overall["wape_ind"] < overall["wape_com"]:
     CHOSEN = "industry"

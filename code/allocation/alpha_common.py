@@ -1,36 +1,32 @@
-"""allocation_alpha 실험에서 같이 쓰는 것들.
+"""상권 배분 가중치(α) 검증과 적용에서 같이 쓰는 것들.
 
-설정은 세 군데서 읽는다: settings.md, model_compare/experiment_settings.md, 이 폴더의 alpha_settings.md.
-결과는 dataset/results/experiments/allocation_alpha/ 밑에 (git 제외).
+설정은 모두 settings.md에서 읽는다 (allocation_alpha 절. 2026-10-11 전에는 alpha_settings.md와 experiment_settings.md에 있었다).
+결과는 dataset/results/allocation/ 밑에 (git 제외).
 """
-import re
 import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent / "model_compare"))
+sys.path.insert(0, str(HERE))
 
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
-import yaml  # noqa: E402
 
 import exp_common as model_compare  # noqa: E402
 from exp_common import common  # noqa: E402
 
-SETTINGS_FILE = HERE / "alpha_settings.md"
 VALIDATION_DIR = "경기_검증"
 ALPHA_TABLE_FILE = "알파_업종별.csv"  # validate가 쓰고 apply가 읽는 파일
 
 
 def load_settings() -> dict:
-    text = SETTINGS_FILE.read_text(encoding="utf-8")
-    blocks = re.findall(r"^```yaml[ \t]*\n(.*?)^```", text, flags=re.S | re.M)
-    assert len(blocks) == 1, "alpha_settings.md에는 yaml 블록이 하나 있어야 한다"
-    return yaml.safe_load(blocks[0])
+    """α 검증과 적용의 규칙 (settings.md allocation_alpha의 alpha, flow_share, gangnam_chuncheon)."""
+    rules = common.get(common.load(), "allocation_alpha")
+    return {key: rules[key] for key in ("alpha", "flow_share", "gangnam_chuncheon")}
 
 
 def out_dir(*parts: str) -> Path:
-    folder = common.paths()["results_dir"].joinpath("experiments", "allocation_alpha", *parts)
+    folder = common.paths()["results_dir"].joinpath("allocation", *parts)
     folder.mkdir(parents=True, exist_ok=True)
     return folder
 
@@ -62,26 +58,10 @@ def store_and_flow_shares(store_count: np.ndarray, usual_flow: np.ndarray,
 
     store_count: (단위, 업종), usual_flow: (단위, 날)
     반환: p (단위, 업종), q (단위, 업종, 날), q를 만들 수 있었는지 (업종, 날)
+    식은 code/analysis.py에 있다. 13·14 노트북의 상권 배분이 같은 함수를 쓰게 하려는 것이다.
     """
-    rules = settings["flow_share"]
-    assert rules["only_units_with_stores"] is True
-    assert rules["no_store_in_region"] == {"p": "equal", "q": "all_units"}
-    n_units = len(store_count)
-
-    # 그 업종 점포가 지역에 하나도 없으면 p는 그냥 똑같이 나눔
-    stores_total = store_count.sum(axis=0)
-    industry_has_store = stores_total > 0
-    safe_stores_total = np.where(industry_has_store, stores_total, 1)  # 0으로 나누기 방지
-    store_share = np.where(industry_has_store, store_count / safe_stores_total, 1.0 / n_units)
-
-    # q는 그 업종 점포가 있는 단위끼리만. 점포 없는 곳은 사람이 많아도 0
-    unit_is_counted = np.where(industry_has_store, store_count > 0, True)
-    flow_counted = usual_flow[:, None, :] * unit_is_counted[:, :, None]
-    flow_total = flow_counted.sum(axis=0, keepdims=True)
-    safe_flow_total = np.where(flow_total > 0, flow_total, 1)
-    flow_share = np.where(flow_total > 0, flow_counted / safe_flow_total, 0.0)
-    flow_ok = flow_total[0] > 0
-    return store_share, flow_share, flow_ok
+    import analysis
+    return analysis.store_and_flow_shares(store_count, usual_flow, settings["flow_share"])
 
 
 def wape(abs_error, actual) -> float:

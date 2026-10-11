@@ -3,10 +3,11 @@
 두 단계로 나눔:
   1) 상권 전체에 갈 몫 = 그 업종 점포 중 상권 안에 있는 비율 (α 안 씀, 나머지는 "상권 밖")
   2) 상권끼리는 w = α·p + (1-α)·q
-α=1이면 점포 비중만 쓰는 것(H1)과 같다. 13 노트북 상권 추정과는 단위가 달라서 별개 표임.
+α=1이면 점포 비중만 쓰는 것(H1)과 같다. 이 표는 공통 업종 17개 × 날 단위다.
+13 노트북의 상권 추정도 같은 식과 같은 α를 쓰지만 단위가 다르다(업종 묶음, 184일 매출로 평균한 몫 하나).
 
-실행: python experiments/allocation_alpha/apply_gangnam_chuncheon.py   (validate_gyeonggi.py 먼저)
-결과: dataset/results/experiments/allocation_alpha/강남춘천_적용/  (카드 값 있으니 git에 올리면 안 됨)
+실행: python code/allocation/apply_gangnam_chuncheon.py   (validate_gyeonggi.py 먼저)
+결과: dataset/results/allocation/강남춘천_적용/  (카드 값 있으니 git에 올리면 안 됨)
 """
 import time
 import zipfile
@@ -73,7 +74,7 @@ for name, alpha in zip(INDUSTRY_NAMES, ALPHA_BY_INDUSTRY):
 print(f"α: 경기 검증 판정 = {chosen_name} |", alpha_by_name)
 
 # ---- 나눌 매출: 팀 공유 표에서 강남·춘천만
-team_table_path = common.paths()["results_dir"] / "experiments" / "team_tables" / "지역_업종_날.parquet"
+team_table_path = common.paths()["results_dir"] / "team_tables" / "지역_업종_날.parquet"
 region_sales_rows = pd.read_parquet(team_table_path, columns=["date", "data", "region", "ksic_group", "amount"])
 region_sales_rows = region_sales_rows[region_sales_rows["data"].eq("강남·춘천")].copy()
 region_sales_rows["date"] = pd.to_datetime(region_sales_rows["date"])
@@ -503,7 +504,7 @@ alpha_rows = "\n".join(alpha_lines)
 n_blank_rows = int(table["region_amount"].isna().sum())
 doc = f"""# 상권 × 공통 업종 × 날 추정 매출: 열 설명
 
-만든 것: `experiments/allocation_alpha/apply_gangnam_chuncheon.py` ({pd.Timestamp.now():%Y-%m-%d %H:%M}). 설정은 `experiments/allocation_alpha/alpha_settings.md`.
+만든 것: `code/allocation/apply_gangnam_chuncheon.py` ({pd.Timestamp.now():%Y-%m-%d %H:%M}). 설정은 `settings.md`의 `allocation_alpha` 절.
 
 파일은 `{TABLE_NAME}` 하나입니다({len(table):,}행 × {table.shape[1]}열, csv {FILE_MB['csv']:.0f}MB). 같은 내용의 `.parquet`({FILE_MB['parquet']:.0f}MB)가 함께 있습니다.
 
@@ -558,7 +559,7 @@ t = pd.read_csv("{TABLE_NAME}.csv", encoding="utf-8-sig", dtype={{"ksic_group": 
 2. `region_amount`가 빈칸인 줄({n_blank_rows:,}개)은 그 업종의 첫 결제일 전이거나 마지막 결제일 뒤입니다(팀 공유 표와 같음). 추정 매출도 빈칸입니다.
 3. 점포는 {STORE_SNAPSHOT} 상가정보 한 시점입니다. 공통 업종에 넣는 점포의 범위는 경기 검증과 같고(다섯 업종은 KSIC 세세분류로 좁힘), 강남·춘천 카드에서 뺀 업종의 짝이 되는 점포({', '.join(EXCLUDED_STORE_CODES)})는 세지 않았습니다.
 4. 유동인구는 격자 좌표점이 상권 안에 있으면 그 상권의 값으로 봤습니다. 요일별 파일은 달마다 요일별 값이 하나라, 공휴일은 그 요일의 값을 씁니다.
-5. α는 경기의 "시 → 행정동"에서 정한 값이고, 여기서 쓰는 것은 "구·시 → 상권"입니다. 유동인구를 만든 곳도 다릅니다(경기는 경기도 시군 민간데이터, 강남·춘천은 SK텔레콤). 검증 결과와 한계는 `experiments/allocation_alpha/reports/검증_요약.md`에 있습니다.
+5. α는 경기의 "시 → 행정동"에서 정한 값이고, 여기서 쓰는 것은 "구·시 → 상권"입니다. 유동인구를 만든 곳도 다릅니다(경기는 경기도 시군 민간데이터, 강남·춘천은 SK텔레콤). 검증 결과와 한계는 `docs/allocation/검증_요약.md`에 있습니다.
 """
 (OUT_DIR / "열_설명.md").write_text(doc, encoding="utf-8")
 print(f"\n열_설명.md 씀 | {common.rel(OUT_DIR)} | 모두 {time.time() - START_TIME:.0f}초")

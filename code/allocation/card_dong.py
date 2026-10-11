@@ -1,13 +1,13 @@
 """공식 데이터셋 12번(경기도 시군 민간데이터 카드소비)에서 행정동 × 업종 매출을 만든다. 전처리 결과에는 행정동 합계만 있어 원자료를 다시 읽는다.
 
     conda activate 26bigcontest
-    python experiments/model_compare/card_dong.py            # 전체
-    python experiments/model_compare/card_dong.py --limit 1  # 월별 zip 1개만 (시간 재기)
+    python code/allocation/card_dong.py            # 전체
+    python code/allocation/card_dong.py --limit 1  # 월별 zip 1개만 (시간 재기)
 
 - 읽는 방법은 전처리 단계 8(code/preprocess.py)과 같다: 압축 안에서 csv를 하나씩 읽어 모은 뒤 버린다(풀면 48GB).
-- 결과 (dataset/results/experiments/model_compare/stage1/):
+- 결과 (dataset/results/allocation/경기_행정동_요약/):
   - card_dong_ind_month.parquet   시 × 행정동 × 업종 × 달: 금액, 건수, 결제가 있던 날 수      (모든 시, 모든 달. 행정동코드 대조와 가게 위치 확인)
-  - card_dong_ind_day.parquet     배분 검증 시(experiment_settings.md allocation.cities)의 주 분석 기간: 행정동 × 업종 × 날의 금액, 건수
+  - card_dong_ind_day.parquet     배분 검증 시(settings.md allocation_alpha.gyeonggi_validation.cities)의 주 분석 기간: 행정동 × 업종 × 날의 금액, 건수
 """
 import argparse
 import io
@@ -32,7 +32,7 @@ def main():
     a = ap.parse_args()
     cfg = common.load()
     exp = X.load_exp()
-    out = X.out_dir("stage1" if not a.limit else "stage1_test")
+    out = X.out_dir("경기_행정동_요약" if not a.limit else "경기_행정동_요약_test")
     alloc, months = set(exp["allocation"]["cities"]), X.main_months(cfg)
     cz = zipfile.ZipFile(common.paths()["raw"]["gg_card"])
     czf = common.zip_files(cz)
