@@ -32,6 +32,7 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
+import modeling
 from common import excluded_industries, get, model_events, paths, processed, sensitivity
 from preprocess import read_boundary
 
@@ -1422,7 +1423,8 @@ def m0_predict(cfg: dict, df: pd.DataFrame, normal: pd.DataFrame) -> pd.Series:
 
 
 def split_table(cfg: dict) -> pd.DataFrame:
-    """팀 공유용 분할표: 날짜마다 성능평가에서 어느 겹(강남·춘천) 또는 학습·시험(경기)에 드는지 (09 노트북 1-1절, split_table.csv).
+    """팀 공유용 분할표: 날짜마다 성능평가에서 어느 겹(강남·춘천) 또는 학습·시험(경기)에 드는지.
+    2026-10-11 전에는 09 노트북 1-1절이 split_table.csv로 저장했다. 지금은 팀 공유 표(code/team_tables/make_team_tables.py)가 이 함수로 cv_fold·holdout 열을 만든다.
     - 강남·춘천 (period 184일): 월요일 시작 주가 한 겹 (evaluation.cv_block·cv_scheme: 한 주씩 빼기, 27겹). 두 지역이 같은 분할을 쓴다.
       cv_fold가 k인 날은 k번째 겹에서 시험, 나머지 겹에서는 학습. cv_fold = calendar_build의 week + 1
     - 경기 (gyeonggi.period 주 분석 기간 736일): holdout = 학습(holdout.train_years) 또는 시험(holdout.test_years, 한 번만 예측)
@@ -1779,7 +1781,7 @@ def sens_metric_summary(main: dict, R: dict) -> pd.DataFrame:
 # ==============================================================================================================
 # 13. 상권 추정 (preregistration.md 9절, settings.md market_area·flow). 모든 상권 값은 추정이고 탐색적이다
 #   1) 배분 묶음: 카드 업종 → 묶음 (KSIC 소분류, 471만 세 묶음). 짝이 되는 점포가 없는 업종은 뺀다
-#   2) 상권 추정 매출 = Σ_묶음 (상권 묶음 점포 수 × 지역 묶음 매출 ÷ 지역 묶음 점포 수)
+#   2) 상권 추정 매출 = Σ_묶음 (지역 묶음 매출 × 상권의 몫). 몫 = 점포 비중과 유동인구 비중을 α로 섞은 값 (2026-10-11. 그전에는 점포 비중만)
 #   3) 연령 비중: 지역 묶음 카드 연령 비중 × (상권 유동인구 연령 비중 ÷ 지역 유동인구 연령 비중), 20대 이상
 #   4) 취약도(감소율 %) = Σ 추정 매출 비중 × 연령 비중 × 묶음·연령 M3 효과. 95% 구간은 칸 효과 추출값을 같은 가중치로 모음
 #   5) 금액 = 상권 추정 일평균 매출 × 감소율, 범위 = 감소율 구간 × 점포당 매출 변동 폭
@@ -1790,7 +1792,7 @@ MARKET_AGES = ["20대", "30대", "40대", "50대", "60대 이상"]
 
 def market_bundle_map(cfg: dict, rows: pd.DataFrame) -> pd.DataFrame:
     """카드 업종 → 배분 묶음 (industry, industry_group, bundle). 짝이 되는 점포가 없는 업종은 bundle이 빈 값."""
-    assert get(cfg, "market_area.allocation") == "store_count_within_bundle"
+    assert get(cfg, "market_area.allocation") in ("store_count_within_bundle", "store_and_flow_alpha")
     m = rows.groupby("industry")["industry_group"].first().reset_index()
     split = {i: b for b, v in get(cfg, "market_area.split_bundles").items() for i in v["industries"]}
     no_store = set(get(cfg, "market_area.no_store_card_industries"))
@@ -1813,7 +1815,9 @@ def market_store_bundles(cfg: dict, stores: pd.DataFrame) -> pd.DataFrame:
 
 def market_composition(cfg: dict, rows: pd.DataFrame, bmap: pd.DataFrame, stores_b: pd.DataFrame, mstores: pd.DataFrame,
                        markets: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """상권 × 묶음 점포 수와 추정 매출(7~12월 합계, 신한카드 결제 기준). 반환: (상권 × 묶음 표, 지역 × 묶음 표)."""
+    """상권 × 묶음 점포 수, 몫(share), 추정 매출(7~12월 합계, 신한카드 결제 기준). 반환: (상권 × 묶음 표, 지역 × 묶음 표).
+    몫 = 지역 묶음 매출 가운데 이 상권에 가는 비율. market_area.allocation이 store_count_within_bundle이면 상권 점포 수 ÷ 지역 점포 수,
+    store_and_flow_alpha면 유동인구 비중을 섞은 값이다 (alpha_composition. 2026-10-11)."""
     r = rows.merge(bmap[["industry", "bundle"]], on="industry")
     r = r[r["bundle"].ne("")]
     S = r.groupby(["region", "bundle"])["amount"].sum().rename("region_sales")
@@ -1829,8 +1833,182 @@ def market_composition(cfg: dict, rows: pd.DataFrame, bmap: pd.DataFrame, stores
     mk = markets[markets["snapshot"].eq(snap)][["market_id", "region"]]
     comp = mk.merge(n, on=["market_id", "region"], how="left").merge(reg, on=["region", "bundle"], how="left")
     comp = comp[comp["bundle"].notna()]
+    comp["share"] = (comp["n_store"] / comp["region_stores"].where(comp["region_stores"] > 0)).fillna(0)
     comp["est_sales"] = comp["n_store"] * comp["per_store"].fillna(0)
+    if get(cfg, "market_area.allocation") == "store_and_flow_alpha":
+        comp = alpha_composition(cfg, comp, reg, rows, bmap, markets[markets["snapshot"].eq(snap)])
     return comp, reg
+
+
+# ---- 상권 배분 가중치 α (2026-10-11에 experiments/allocation_alpha에서 옮김. settings.md allocation_alpha)
+#   구·시 매출을 단위(상권 또는 행정동)에 나눌 때 점포 비중 p와 유동인구 비중 q를 섞는다: w = α·p + (1 − α)·q
+#   α는 경기 9개 시의 행정동 실제 매출로 검증해 업종마다 고른 값이다 (code/allocation/validate_gyeonggi.py)
+ALLOCATION_DIR = "allocation"                     # dataset/results/allocation/ (code/allocation/의 스크립트가 만든다)
+ALPHA_VALIDATION_DIR = "경기_검증"
+_FLOW_WEEKDAY_CACHE = {}
+
+
+def store_and_flow_shares(store_count: np.ndarray, usual_flow: np.ndarray, rules: dict) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """점포 비중 p와 유동인구 비중 q. 경기 검증(행정동)과 강남·춘천 적용(상권, 행정동)이 이 함수 하나를 쓴다.
+
+    store_count [단위, 업종] 점포 수, usual_flow [단위, 날] 평소 유동인구, rules = settings.md allocation_alpha.flow_share
+    반환: p [단위, 업종], q [단위, 업종, 날], q를 만들 수 있었는지 [업종, 날]
+    """
+    assert rules["only_units_with_stores"] is True
+    assert rules["no_store_in_region"] == {"p": "equal", "q": "all_units"}
+    n_units = len(store_count)
+
+    # 그 업종 점포가 지역에 하나도 없으면 p는 모든 단위에 똑같이 나눈다
+    stores_total = store_count.sum(axis=0)
+    industry_has_store = stores_total > 0
+    safe_stores_total = np.where(industry_has_store, stores_total, 1)        # 0으로 나누지 않게
+    store_share = np.where(industry_has_store, store_count / safe_stores_total, 1.0 / n_units)
+
+    # q는 그 업종 점포가 있는 단위끼리만 계산한다. 점포가 없는 단위는 사람이 많아도 0
+    unit_is_counted = np.where(industry_has_store, store_count > 0, True)
+    flow_counted = usual_flow[:, None, :] * unit_is_counted[:, :, None]
+    flow_total = flow_counted.sum(axis=0, keepdims=True)
+    safe_flow_total = np.where(flow_total > 0, flow_total, 1)
+    flow_share = np.where(flow_total > 0, flow_counted / safe_flow_total, 0.0)
+    flow_ok = flow_total[0] > 0
+    return store_share, flow_share, flow_ok
+
+
+def allocation_result(*parts: str):
+    """α 검증 스크립트가 만든 결과 파일의 경로 (dataset/results/allocation/…)."""
+    return paths()["results_dir"].joinpath(ALLOCATION_DIR, *parts)
+
+
+def allocation_alpha_table(cfg: dict) -> pd.DataFrame:
+    """경기 검증이 고른 업종별 α. 한 줄 = 공통 업종 하나(ksic_group = 바탕이 되는 KSIC 소분류), alpha_used = 쓰는 값.
+    code/allocation/validate_gyeonggi.py가 만든 알파_업종별.csv를 읽는다. 맨 아래 "모든 업종" 줄은 뺀다."""
+    path = allocation_result(ALPHA_VALIDATION_DIR, "알파_업종별.csv")
+    if not path.exists():
+        raise FileNotFoundError(f"{path} 가 없습니다. 먼저 α 검증을 돌리세요: python run_all.py (또는 code/allocation/의 스크립트를 순서대로)")
+    table = pd.read_csv(path, dtype={"ksic_group": str})
+    table = table[table["ksic_group"].notna()].reset_index(drop=True)
+    assert table["alpha_used"].between(0, 1).all() and table["ksic_group"].is_unique
+    return table
+
+
+def flow_weekday_points(cfg: dict) -> pd.DataFrame:
+    """강남·춘천의 요일별 유동인구 (SK텔레콤 요일별 파일. 달마다 격자점 × 요일의 값이 하나). 원자료 01의 압축 안에서 바로 읽는다.
+    반환: month(YYYYMM), region, x, y, dow(0 = 월요일), pop. 완전히 같은 행은 한 번만 쓴다 (settings.md flow.dedup)."""
+    raw_path = paths()["raw"]["card"]
+    if str(raw_path) in _FLOW_WEEKDAY_CACHE:
+        return _FLOW_WEEKDAY_CACHE[str(raw_path)]
+    from pathlib import Path as _Path
+    from common import zip_files
+    assert get(cfg, "flow.dedup") == "drop_exact_duplicate_rows"
+    rules = get(cfg, "allocation_alpha.gangnam_chuncheon")
+    weekday_columns = rules["flow_weekday_columns"]
+    file_prefix = rules["flow_table"] + "_"
+    block_prefix_to_region = get(cfg, "region.flow_block_prefix")
+    monthly_tables = []
+    with zipfile.ZipFile(raw_path) as zip_file:
+        files = zip_files(zip_file)
+        flow_files = sorted(name for name in files if _Path(name).name.startswith(file_prefix) and name.endswith(".csv"))
+        for name in flow_files:
+            month_table = pd.read_csv(zip_file.open(files[name]), sep="|", dtype={"STD_YM": str, "BLOCK_CD": str})
+            monthly_tables.append(month_table.drop_duplicates())          # 12월 파일은 모든 행이 두 번씩 들어 있다
+    wide = pd.concat(monthly_tables, ignore_index=True)
+    assert not wide.duplicated(["STD_YM", "BLOCK_CD", "X_COORD", "Y_COORD"]).any(), "같은 달·소지역·좌표에 값이 다른 행이 둘 있다"
+    wide["region"] = wide["BLOCK_CD"].str[:5].map(block_prefix_to_region)   # 소지역 코드 앞 5자리 → 강남·춘천
+    wide = wide[wide["region"].notna()]
+    long = wide.melt(id_vars=["STD_YM", "region", "X_COORD", "Y_COORD"], value_vars=list(weekday_columns), var_name="column", value_name="pop")
+    long["dow"] = long["column"].map(weekday_columns)
+    long = long.rename(columns={"STD_YM": "month", "X_COORD": "x", "Y_COORD": "y"})
+    points = long.groupby(["month", "region", "x", "y", "dow"], as_index=False)["pop"].sum()
+    _FLOW_WEEKDAY_CACHE[str(raw_path)] = points
+    return points
+
+
+def unit_weekday_flow(cfg: dict, units: pd.DataFrame, flow_points: pd.DataFrame) -> pd.Series:
+    """단위(상권 또는 행정동) × 달 × 요일의 유동인구. 격자점이 단위 안에 있으면 그 단위의 것으로 본다 (settings.md flow.overlay).
+    units: market_id, region, geometry_wkt. 반환: (market_id, month, dow) → 인구수 합."""
+    from shapely import wkt as _wkt
+    assert get(cfg, "flow.overlay") == "point_in_market"
+    crs = get(cfg, "market_area.crs")
+    xy = flow_points[["region", "x", "y"]].drop_duplicates()
+    points_geo = gpd.GeoDataFrame(xy, geometry=gpd.points_from_xy(xy["x"], xy["y"]), crs=crs)
+    units_geo = gpd.GeoDataFrame(units[["market_id", "region"]].copy(), geometry=units["geometry_wkt"].map(_wkt.loads), crs=crs)
+    joined = gpd.sjoin(points_geo, units_geo, predicate="within")
+    joined = joined[joined["region_left"].eq(joined["region_right"])]         # 같은 지역끼리만
+    point_to_unit = joined.rename(columns={"region_left": "region"})[["region", "x", "y", "market_id"]]
+    point_to_unit = point_to_unit.drop_duplicates(["region", "x", "y"])       # 경계선 위의 점은 한 단위에만 넣는다
+    inside = flow_points.merge(point_to_unit, on=["region", "x", "y"])
+    return inside.groupby(["market_id", "month", "dow"])["pop"].sum()
+
+
+def alpha_composition(cfg: dict, comp: pd.DataFrame, reg: pd.DataFrame, rows: pd.DataFrame, bmap: pd.DataFrame,
+                      units: pd.DataFrame) -> pd.DataFrame:
+    """단위 × 묶음의 몫(share)을 점포 비중과 유동인구 비중을 섞은 값으로 바꾼다 (market_area.allocation = store_and_flow_alpha).
+
+    두 단계로 나눈다 (settings.md allocation_alpha.gangnam_chuncheon.stages).
+      1) 단위 전체의 몫 = 그 묶음 점포 가운데 단위 안에 있는 비중 (α를 쓰지 않는다. 상권이면 상권 밖 점포의 몫이 빠진다)
+      2) 단위끼리는 날마다 w = α·p + (1 − α)·q. p = 단위 점포 수 ÷ 단위 안 점포 수, q = 그 묶음 점포가 있는 단위끼리의 유동인구 비중
+    몫은 단위 × 묶음마다 하나로 둔다: 날마다의 w를 그 묶음의 지역 일별 매출로 가중 평균한다 (allocation_alpha.unit_share).
+    α는 묶음의 KSIC 소분류로 찾고, α가 없는 묶음은 점포 비중만 쓴다 (α = 1, allocation_alpha.bundles_without_alpha).
+    반환: comp와 같은 줄. share·est_sales가 새 값이고 share_h1·est_sales_h1(점포 비중만 쓴 값), alpha, inside_share 열이 더 있다.
+    """
+    rules = get(cfg, "allocation_alpha")
+    assert rules["unit_share"] == "sales_weighted_period_mean" and rules["bundles_without_alpha"] == "store_share_only"
+    assert rules["gangnam_chuncheon"]["stages"] == "inside_share_by_stores_then_alpha_within_markets"
+    assert rules["gangnam_chuncheon"]["no_flow"] == "use_p"
+    alpha_by_group = allocation_alpha_table(cfg).set_index("ksic_group")["alpha_used"].to_dict()
+    cal = calendar_build(cfg)
+    day_month = cal["date"].dt.strftime("%Y%m").tolist()
+    day_dow = cal["date"].dt.dayofweek.tolist()
+    flow_points = flow_weekday_points(cfg)
+    assert sorted(set(day_month)) == sorted(flow_points["month"].unique()), "유동인구의 달이 분석 기간의 달과 다르다"
+    unit_flow = unit_weekday_flow(cfg, units, flow_points)
+
+    # 지역 × 묶음 × 날 매출 (몫을 평균할 때의 가중치)
+    daily = rows.merge(bmap[["industry", "bundle"]], on="industry")
+    daily = daily[daily["bundle"].ne("")].merge(cal[["date", "day_idx"]], on="date")
+    daily = daily.groupby(["region", "bundle", "day_idx"])["amount"].sum()
+
+    parts = []
+    for region, region_comp in comp.groupby("region", sort=False):
+        unit_ids = list(units.loc[units["region"].eq(region), "market_id"])
+        bundles = sorted(region_comp["bundle"].unique())
+        region_table = reg[reg["region"].eq(region)].set_index("bundle").reindex(bundles)
+        # [단위, 묶음] 점포 수
+        store_count = region_comp.pivot(index="market_id", columns="bundle", values="n_store")
+        store_count = store_count.reindex(index=unit_ids, columns=bundles).fillna(0).to_numpy(float)
+        inside_share = store_count.sum(axis=0) / region_table["region_stores"].to_numpy(float)      # 1단계
+        # [단위, 날] 평소 유동인구: 그 달 그 요일의 값
+        usual_flow = np.array([[unit_flow.get((unit_id, month, dow), 0.0) for month, dow in zip(day_month, day_dow)]
+                               for unit_id in unit_ids])
+        store_share, flow_share, flow_ok = store_and_flow_shares(store_count, usual_flow, rules["flow_share"])
+        alpha = np.array([alpha_by_group.get(bundle.split("-")[0], 1.0) for bundle in bundles])
+        mixed = alpha[None, :, None] * store_share[:, :, None] + (1 - alpha[None, :, None]) * flow_share
+        weight = np.where(flow_ok[None], mixed, store_share[:, :, None])                            # [단위, 묶음, 날]. 2단계
+        # [묶음, 날] 지역 매출로 가중 평균한 몫 하나
+        bundle_sales = daily.loc[region].unstack("day_idx").reindex(index=bundles, columns=cal["day_idx"]).fillna(0).to_numpy(float)
+        sales_total = bundle_sales.sum(axis=1)
+        safe_total = np.where(sales_total > 0, sales_total, 1)
+        mean_weight = np.where(sales_total[None, :] > 0, (weight * bundle_sales[None]).sum(axis=2) / safe_total[None, :], store_share)
+        share = inside_share[None, :] * mean_weight                                                # [단위, 묶음]
+        assert np.allclose(share.sum(axis=0), inside_share), f"{region}: 단위 몫의 합이 단위 전체의 몫과 다르다"
+
+        unit_position = {unit_id: position for position, unit_id in enumerate(unit_ids)}
+        bundle_position = {bundle: position for position, bundle in enumerate(bundles)}
+        updated = region_comp.copy()
+        row_units = updated["market_id"].map(unit_position).to_numpy()
+        row_bundles = updated["bundle"].map(bundle_position).to_numpy()
+        updated["share_h1"] = updated["share"]
+        updated["est_sales_h1"] = updated["est_sales"]
+        updated["alpha"] = alpha[row_bundles]
+        updated["inside_share"] = inside_share[row_bundles]
+        updated["share"] = share[row_units, row_bundles]
+        updated["est_sales"] = updated["region_sales"] * updated["share"]
+        parts.append(updated)
+    result = pd.concat(parts).loc[comp.index]
+    # 묶음마다 단위에 간 매출의 합은 점포 비중만 쓴 때와 같다 (단위 전체의 몫은 α를 쓰지 않으므로)
+    totals = result.groupby(["region", "bundle"])[["est_sales", "est_sales_h1"]].sum()
+    assert np.allclose(totals["est_sales"], totals["est_sales_h1"]), "α를 섞은 뒤 묶음 합계가 달라졌다"
+    return result
 
 
 def market_flow_ratio(cfg: dict, markets: pd.DataFrame, flow: pd.DataFrame) -> pd.DataFrame:
@@ -2065,14 +2243,14 @@ def cell_counterfactual(cfg: dict, df: pd.DataFrame, cal_X: pd.DataFrame, t_ref:
 
 def market_daily(cfg: dict, rows: pd.DataFrame, bmap: pd.DataFrame, comp: pd.DataFrame, cf: pd.DataFrame, cal: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
     """날마다 지역·상권 매출선. 지역: 실제, 모형(칸 예측 + 뺀 칸 실제), 반사실(칸 반사실 + 뺀 칸 실제).
-    상권: 묶음마다 (상권 점포 수 ÷ 지역 점포 수) × 지역 묶음 일별 값 (실제·반사실). 반환: (지역 표, 상권 표)."""
+    상권: 묶음마다 상권의 몫(comp의 share) × 지역 묶음 일별 값 (실제·반사실). 반환: (지역 표, 상권 표)."""
     d = rows.merge(cal[["date", "day_idx"]], on="date").groupby(["region", "industry", "day_idx"])["amount"].sum().reset_index()
     x = d.merge(cf[["region", "industry", "day_idx", "fit", "cf"]], on=["region", "industry", "day_idx"], how="left")
     x["fit"], x["cf"] = x["fit"].fillna(x["amount"]), x["cf"].fillna(x["amount"])     # 뺀 칸(빈 날이 많은 칸)은 실제 그대로
     reg_line = x.groupby(["region", "day_idx"])[["amount", "fit", "cf"]].sum().reset_index()
     xb = x.merge(bmap[["industry", "bundle"]], on="industry")
     xb = xb[xb["bundle"].ne("")].groupby(["region", "bundle", "day_idx"])[["amount", "cf"]].sum().reset_index()
-    sh = comp.assign(share=comp["n_store"] / comp["region_stores"])[["market_id", "region", "bundle", "share"]]
+    sh = comp[["market_id", "region", "bundle", "share"]]
     mk = sh.merge(xb, on=["region", "bundle"])
     mk["amount"], mk["cf"] = mk["amount"] * mk["share"], mk["cf"] * mk["share"]
     mk_line = mk.groupby(["market_id", "region", "day_idx"])[["amount", "cf"]].sum().reset_index()
@@ -2096,7 +2274,7 @@ def market_crash(W: pd.DataFrame, GP: pd.DataFrame, bmap: pd.DataFrame) -> pd.Da
 #   상권 정의 목록: 메인(settings.md market_area.method = greedy_cluster, 밀집 중심) 하나 (2026-10-05 팀 결정)
 #   웹페이지 데이터: 분석 결과(dataset/results)와 전처리 결과를 웹페이지 데이터 파일 하나(web/data/data.js)로 모은다.
 #     브라우저에서 모형을 계산하지 않는다. 브라우저는 이 값을 보여 주고, 상권 × 업종 묶음 × 연령대를 고를 때만
-#     "상권 점포 비중 × 지역 일별 매출 × 연령 보정 계수"를 곱한다 (09 노트북의 배분 규칙과 같음).
+#     "상권 점포 비중 × 지역 일별 매출 × 연령 보정 계수"를 곱한다 (13 노트북의 배분 규칙과 같음).
 #     금액 단위는 만 원(반올림). 비율은 %. 상권 값은 모두 추정
 # ==============================================================================================================
 # 분석 결과 폴더 (dataset/results 아래, 노트북 이름과 같음)
@@ -2184,7 +2362,7 @@ def _web_market_set(cfg: dict, mk: pd.DataFrame, asg: pd.DataFrame, comp: pd.Dat
     market_comp = {}
     for m, q in comp.groupby("market_id"):
         kq = Wk[Wk["market_id"].eq(m)]
-        market_comp[m] = {b: {"n": int(x["n_store"]), "share": round(float(x["n_store"] / x["region_stores"]), 9),
+        market_comp[m] = {b: {"n": int(x["n_store"]), "share": round(float(x["share"]), 9),
                               "est": round(float(x["est_sales"] / 1e4), 1),
                               "k": {a: round(float(v), 4) for a, v in kq[kq["bundle"].eq(b)].set_index("age")["k"].items()}}
                           for b, x in q.set_index("bundle").iterrows()}
@@ -2385,13 +2563,16 @@ def web_data(cfg: dict, X: dict) -> dict:
          "source": "13 노트북 (상권), 14 노트북 (행정동·묶음별)"},
         {"key": "crash", "label": "급감 확률 증가 (분류 모델, 보완 라벨)", "model_id": cid, "tabs": ["t1"], "source": "10 노트북 group_probs.csv"},
         {"key": "direct", "label": "직접 조정 효과 (업종 × 연령 칸의 기온 곡선 × 강수 항, 프리셋과 같은 기준)", "model_id": DUMMY_ID if "direct" in dmy else mid,
-         "tabs": ["t1", "t2"], "source": "14 노트북 (08과 같은 사양으로 칸 계수를 다시 얻어 기온·강수 격자에서 계산)"},
+         "tabs": ["t1", "t2"], "source": "14 노트북 (13 노트북과 같은 사양으로 칸 계수를 다시 얻어 기온·강수 격자에서 계산)"},
         {"key": "curves", "label": "업종 반응 곡선·강수 효과, 날짜로 보기 시나리오 비율", "model_id": DUMMY_ID if "curves" in dmy else mid, "tabs": ["t3", "t4"],
-         "source": "14 노트북 (지역 × 업종 묶음 칸, 08과 같은 사양)"},
+         "source": "14 노트북 (지역 × 업종 묶음 칸, 13 노트북과 같은 사양)"},
         {"key": "region_fit", "label": "지역 매출선 M3 적합값", "model_id": mid, "tabs": ["t3"], "source": "13 노트북 region_daily.csv"},
         {"key": "filter_effects", "label": "지역 효과 (업종 묶음별)", "model_id": mid, "tabs": ["t2"], "source": "13 노트북 filter_effects.csv"},
-        {"key": "cv", "label": "교차검증 성능 (M0~M3)", "model_id": mid, "tabs": ["t3", "t5"], "source": "09 노트북 metrics.csv"},
+        {"key": "cv", "label": "예측 성능 비교 (기준·다중선형회귀·HGAM·XGBoost·LightGBM), 날씨 기여, 경기 떼어 둔 해",
+         "model_id": get(cfg, "web.performance_id"), "tabs": ["t3", "t5"],
+         "source": "09 노트북 model_summary.csv, 11 노트북 weather_contribution.csv·holdout_vs_cv.csv"},
     ]
+    model_tables = modeling.web_tables(cfg, rd)           # 팀 모델링(09·11 노트북)의 결과를 웹 표로 바꾼 것 (2026-10-11)
     groups_all = [k for k in gnames]
     return _jsonable({
         "meta": {"period": [days[0], days[-1]], "snapshot": snap, "n_days": len(days), "unit": "만 원",
@@ -2412,10 +2593,14 @@ def web_data(cfg: dict, X: dict) -> dict:
         "filter_effects": _records(FE, ["region", "group", "age", "event", "effect", "lo", "hi"]),
         "region_geo": region_geo, "region_box": region_box, "stores": stores, "stations": web_stations(cfg), "market_sets": sets, "default_set": "main",
         "dong_set": dong, "direct": direct, "curves": curves, "response_cards": read_response_cards(cfg, groups_all),
-        "tests": _records(tests[tcols]), "sens_tests": _records(rd("sensitivity", "summary_tests.csv")),
-        "metrics": _records(rd("evaluation", "metrics.csv")), "n11": _records(rd("evaluation", "n11.csv")),
+        "tests": _records(tests[tcols]),
         "classification": _records(rd("classification", "cv_scores.csv")),
-        "sens_effects": _records(rd("sensitivity", "summary_effects.csv")), "sens_metrics": _records(rd("sensitivity", "summary_metrics.csv")),
+        # 예측 성능 비교, 날씨 기여, 경기 떼어 둔 해 (09·11 노트북). 2026-10-11 전에는 metrics·n11·sens_tests·sens_effects·sens_metrics였다
+        # 소수 여섯째 자리까지 둔다: 넷째 자리에서 한 번 반올림한 값을 화면이 다시 반올림하면 노트북의 표와 끝자리가 달라질 수 있다
+        "model_scores": _records(model_tables["model_scores"], digits=6),
+        "weather_contribution": _records(model_tables["weather_contribution"], digits=6),
+        "holdout_scores": _records(model_tables["holdout_scores"], digits=6),
+        "modeling_meta": model_tables["meta"],
     })
 
 
@@ -2771,7 +2956,7 @@ def read_response_cards(cfg: dict, groups: list[str]) -> list[dict]:
 
 def web_extra(cfg: dict, log=print, time_limit_s: float = 3600, direct_tables: dict | None = None) -> dict:
     """웹페이지에 필요한 계산을 모두 한다 (14 노트북). 앞 노트북 결과(08·10·13)와 전처리 결과를 읽는다.
-    1) 칸 효과를 08·13과 같은 난수로 다시 구해 묶음 × 연령 효과와 추출값을 만든다 (저장된 bundle_age_effects.csv와 같아야 함)
+    1) 칸 효과를 13 노트북과 같은 난수로 다시 구해 묶음 × 연령 효과와 추출값을 만든다 (저장된 bundle_age_effects.csv와 같아야 함)
     2) 행정동 층: 구성, 연령 가중, 취약도(+ 급감 확률 증가), 시나리오 금액
     3) 상권 정의마다와 행정동의 단위 × 묶음 프리셋
     4) 직접 조정 효과 (탭 1·2): 업종 × 연령 칸 곡선을 묶음 × 연령으로 모음 (프리셋과 같은 기준 기온·칸·가중)
@@ -2792,7 +2977,7 @@ def web_extra(cfg: dict, log=print, time_limit_s: float = 3600, direct_tables: d
     ck = get(cfg, "card.cell_keys")
     scen = get(cfg, "market_area.scenarios")
     ev_vul = get(cfg, "market_area.vulnerability")["events"]
-    # 1) 칸 효과 (08·13 노트북과 같은 난수 이름)
+    # 1) 칸 효과 (13 노트북과 같은 난수 이름)
     I, _ = long_panel(cfg, cal, ck["industry"], dx, rows)
     IA, _ = long_panel(cfg, cal, ck["industry_age"], dx, rows)
     effI, drI = cell_effects(cfg, I, cal_X, t_ref, rng_for(cfg, "effects|industry"))

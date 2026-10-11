@@ -18,7 +18,8 @@
 ## 모형 이름 (model_id)
 
 - 화면 필드마다 `meta.fields`에 model_id가 있습니다. 화면 위쪽에 보이고, 탭 5의 "모형 이름과 더미 사용 현황" 표에 모입니다.
-- 지금 값: 주 모형 M3 결과 = `settings.md web.model_id`(`m3_v1`), 분류 모델 M4 결과 = `web.classifier_id`(`m4_v1`).
+- 지금 값: 주 모형 M3 결과 = `settings.md web.model_id`(`m3_v1`), 분류 모델 M4 결과 = `web.classifier_id`(`m4_v1`),
+  예측 성능 비교 표(09·11 노트북의 팀 모델링) = `web.performance_id`(`team_modeling_v1`).
 - 값을 얻지 못해 더미로 채운 필드는 `"dummy"`입니다(`analysis.make_dummy_direct`, `make_dummy_curves`). 그 필드를 쓰는 화면에 "더미 데이터 — 실제 결과 아님" 배너가 뜨고, 배너에 마우스를 올리면 더미 필드 이름이 보입니다.
 - 팀원이 자기 모형 결과로 표를 채우면 `web.model_id`(또는 해당 필드의 model_id)를 자기 모형 이름으로 바꿉니다.
 
@@ -47,9 +48,13 @@
 | `curves` | 지역 × 업종 묶음 기온 곡선과 강수 항 (탭 3·4) | 아래 "곡선 표" 절 | `web_curve_table` → `_web_direct` | curves |
 | `response_cards` | 대응 카드 문구 | `[{industry_group, title, text, status}]`, status = `placeholder`면 화면에 "문구 작성 전" | `read_response_cards` ← `response_cards.csv` | — |
 | `tests` | 사전 등록 가설 39개 | 표(05 노트북 `tests.csv`의 열 일부) | `web_data` | — |
-| `sens_tests`, `sens_effects`, `sens_metrics` | 민감도 요약 | 표(11 노트북) | `web_data` | — |
-| `metrics`, `n11` | 교차검증 성능 | 표(09 노트북 `metrics.csv`, `n11.csv`) | `web_data` | cv |
+| `model_scores` | 예측 성능: 다섯 모델 비교 (탭 3·5) | `[{data, model, is_baseline, source, from_team_r, wape, log_mae, r2_log, wape_event}]`. 한 줄 = 자료(강남·춘천, 경기) × 모델. wape·wape_event는 %. HGAM은 팀원이 R로 돌린 값(`from_team_r` = true) | `modeling.web_tables` ← 09 노트북 `model_summary.csv` | cv |
+| `weather_contribution` | 날씨를 빼고 다시 학습한 비교 (탭 5) | `[{data, model, is_baseline, source, from_team_r, wape, wape_without, contribution_pp, contribution_event_pp}]`. 날씨 기여(%p) = 날씨 뺀 WAPE − 넣은 WAPE | `modeling.web_tables` ← 11 노트북 `weather_contribution.csv` | cv |
+| `holdout_scores` | 경기 떼어 둔 해 성능 (탭 3·5) | `[{data, model, is_baseline, wape_cv, wape_holdout, change_pp, log_mae_cv, log_mae_holdout, bias_holdout}]`. 한 줄 = 모델. wape·bias는 %, cv = 09 노트북의 교차검증(보간) | `modeling.web_tables` ← 11 노트북 `holdout_vs_cv.csv` | cv |
+| `modeling_meta` | 위 세 표의 설명에 쓰는 설정값 | `{datasets, n_folds, wape_goal(%), holdout_dataset, holdout_train_years, holdout_test_years}` | `modeling.web_tables` (`settings.md` `modeling`, `gyeonggi.period.holdout`) | — |
 | `classification` | 분류 모델 평균 정밀도 | 표(10 노트북 `cv_scores.csv`) | `web_data` | — |
+
+2026-10-11 전에는 `metrics`·`n11`(09 노트북의 M0~M3 블록 교차검증)과 `sens_tests`·`sens_effects`·`sens_metrics`(11 노트북의 정의값 민감도)가 있었습니다. 09·11 노트북을 팀 모델링으로 바꾸면서 위 네 키로 바꿨습니다.
 
 ### meta
 
@@ -73,7 +78,7 @@
 | `label`, `desc` | 정의 이름과 설명 |
 | `summary` | `{지역: {n_market, counted_inside_pct, area_km2}}` (행정동은 `n_market`, `area_km2`) |
 | `markets_geo` | GeoJSON (EPSG:4326). properties: `market_id, region, n_store`(생활밀착 점포 수), `area_m2, est_daily_manwon`(7~12월 하루 평균 추정 매출, 만 원), `label, lon, lat`(대표점), 행정동은 `name` |
-| `market_comp` | `{단위: {묶음: {n, share, est, k}}}`. n = 단위 묶음 점포 수, share = 단위 묶음 점포 수 ÷ 지역 묶음 점포 수, est = 7~12월 추정 매출(만 원), k = `{연령: 연령 보정 계수}` |
+| `market_comp` | `{단위: {묶음: {n, share, est, k}}}`. n = 단위 묶음 점포 수, share = 지역 묶음 매출 가운데 이 단위에 가는 몫(점포 비중과 유동인구 비중을 업종별 α로 섞어 184일 매출로 평균한 값. 13 노트북 2-1절. 2026-10-11 전에는 단위 묶음 점포 수 ÷ 지역 묶음 점포 수), est = 7~12월 추정 매출(만 원), k = `{연령: 연령 보정 계수}` |
 | `market_age` | `{단위: {연령: 비중}}` 유동인구로 보정한 매출 연령 비중(20대 이상, 합 1) |
 | `vulnerability` | `[{market_id, region, event, rate, lo, hi, covered, grade, rank, crash_diff_pp}]`. event = 폭염일·강수일, rate·lo·hi %, crash_diff_pp = 급감 확률 증가(%p, M4) |
 | `amounts` | `[{market_id, region, event, rate, lo, hi, covered, grade, rank, est_daily, n_event_days, change_day, change_day_lo, change_day_hi, change_period…}]`. event = 시나리오 3개, 금액은 원 |
@@ -105,7 +110,7 @@
   - `grp[지역][묶음]` = 같은 모양. 묶음에 `전체`(분석 업종 모두)와 `상권 추정 제외 업종` 포함 (지역 전체 값과 탭 2의 지역 값)
   - `cshare[지역][묶음][연령]`: 지역 카드 고객 연령 비중(묶음 안 합 1). 단위의 연령 가중 = `market_comp[단위][묶음].k[연령]` × cshare (묶음 안에서 합 1로 나눔)
   - `model_id`
-- **만드는 방법** (`analysis.web_extra` 4단계): 프리셋과 같은 업종 칸·업종 × 연령 칸마다 M3를 08 노트북과 같은 사양으로 다시 맞추고(`m3_cell_fit`, 칸 곡선 계수를 저장한 파일이 없어서),
+- **만드는 방법** (`analysis.web_extra` 4단계): 프리셋과 같은 업종 칸·업종 × 연령 칸마다 M3를 13 노트북(5-1절)과 같은 사양으로 다시 맞추고(`m3_cell_fit`, 칸 곡선 계수를 저장한 파일이 없어서),
   기온 격자에서 칸 효과를 계산합니다(`cell_curve_effects`). 묶음 × 연령으로 모으는 가중·대체 규칙은 `bundle_age_effects`와 같고(`direct_bundle_age`: 지역 매출 가중, 업종 × 연령 칸이 없으면 업종 칸),
   지역 묶음은 `filter_effects`의 "전체" 연령과 같습니다(`direct_region_groups`: 업종 매출 가중). 재적합 사양 변경은 없습니다. 다시 맞춘 계수가 저장된 칸 효과와 같은지 `meta.direct_spec_diff_pp`로 점검합니다.
 - **화면 계산** (`app.js directUnit`): 단위 변화율 = Σ_묶음,연령 (묶음 추정 매출 비중 × 연령 가중 × 효과) ÷ Σ (가중, 효과가 있는 칸만),
@@ -129,7 +134,7 @@
 
 새 키 없이 `days`, `weather`, `region_daily`, `market_sets`·`dong_set`의 `market_comp`, `curves`, `meta.date_view`로 브라우저에서 계산합니다(`app.js dvNormals`·`dvUnits`·`dvRatios`).
 
-- 단위 그날 추정 매출 = Σ_묶음 지역 묶음 일별 매출(`region_daily[지역]["묶음|전체"][날]`) × 단위 점포 비중(`share`). 연령 전체라 연령 보정 계수는 1
+- 단위 그날 추정 매출 = Σ_묶음 지역 묶음 일별 매출(`region_daily[지역]["묶음|전체"][날]`) × 단위의 몫(`share`). 연령 전체라 연령 보정 계수는 1
 - 평상시 = 같은 달·같은 날 유형(`is_offday`) 가운데 `date_view.normal.exclude_events`(폭염일·강수일)가 아닌 날의 평균(묶음마다)
 - 위 지도 = 그날 ÷ 평상시 − 1 (모형 아닌 실제 비교). 색 범위 = 모든 날짜·단위 |변화율|의 `color_quantile` 분위
 - 아래 지도 = 그날 추정 매출 × 비율 ÷ 평상시 − 1, 비율(묶음마다) = exp(lr(시나리오 기온) − lr(실제 기온) + β(시나리오 강수 단계) − β(실제 강수 단계)).
