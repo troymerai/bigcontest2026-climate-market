@@ -38,8 +38,11 @@ def out_dir(*parts: str) -> Path:
 def common_industries() -> tuple[list, pd.Series]:
     """공통 업종 코드 목록(팀이 정한 순서)이랑 코드 -> 이름."""
     table = pd.read_csv(HERE.parent / "team_tables" / "common_industries.csv", dtype=str)
+    # order 열이 글자로 읽혀서 숫자로 바꿔 정렬 (안 그러면 1, 10, 11, 2 순서가 됨)
     table = table.sort_values("order", key=lambda order: order.astype(int))
-    return list(table["ksic_group"]), table.set_index("ksic_group")["common_name"]
+    codes = list(table["ksic_group"])
+    code_to_name = table.set_index("ksic_group")["common_name"]
+    return codes, code_to_name
 
 
 def alpha_candidates(settings: dict) -> np.ndarray:
@@ -48,7 +51,9 @@ def alpha_candidates(settings: dict) -> np.ndarray:
     step = settings["alpha"]["grid_step"]
     n_steps = round(1 / step)
     assert abs(n_steps * step - 1) < 1e-9, "alpha.grid_step은 1을 나누어떨어지게 해야 한다"
-    return np.round(np.arange(n_steps, -1, -1) / n_steps, 10)
+    counts_down = np.arange(n_steps, -1, -1)  # 20, 19, ..., 0
+    alphas = counts_down / n_steps  # 1.0, 0.95, ..., 0.0
+    return np.round(alphas, 10)  # 0.15000000000000002 같은 꼬리 정리
 
 
 def store_and_flow_shares(store_count: np.ndarray, usual_flow: np.ndarray,
