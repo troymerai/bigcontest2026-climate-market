@@ -31,12 +31,17 @@
   팀 내부 작업 기록 `market_greedy_main_2026-10-05`로 옮겼습니다. 경기 9개 시 상권도 밀집 중심으로 만들어 분석·모형에 쓸 수 있게 전처리 결과로 남깁니다
   (`market_area.gyeonggi_markets`, 입력은 공식 데이터셋 14). 웹 탭 6(상권 정의 비교)과 머리말의 상권 정의 버튼은 없앴습니다. L2는 구현하지 않습니다.
   위 2026-10-02~10-04 항목에 나오는 키(`market_area.connected`·`cnn`·`gyeonggi_connected`·`gyeonggi_compare`, `web.compare`, 민감도 `market_*`)는 이 설정에 더는 없습니다(기록으로 남긴 항목입니다).
-- **입력은 공식 데이터셋(`dataset/raw`의 01~15)뿐입니다.** 12·13(경기 카드소비·기상관측)은 2026-09-29 팀 결정으로 채택했습니다.
+- **팀 모델링 (2026-10-11, 태윤 결정).** 팀이 R로 쓴 모델링 코드(기본 모델링 1.2, Modeling_2 1.1)를 파이썬으로 옮겨 노트북 08·09·11에 넣으면서 메인 설정에 `modeling` 절을 더했습니다
+  (입력 열, 날짜 단위 5겹과 난수 씨앗, 트리 설정, 기온·강수 시나리오). 그전부터 있던 정의값은 바꾸지 않았습니다. 원래 R 코드와 팀원이 돌린 결과표는 `docs/team_modeling/`에 있습니다.
+- **상권 배분 가중치 α (2026-10-11, 태윤 결정).** `experiments/` 폴더의 실험 설정 두 개(경기 검증 자료의 규칙, α 검증과 적용의 규칙)를 메인 설정의 `allocation_alpha` 절로 합쳤습니다. 값은 그대로 옮겼습니다.
+  13 노트북의 상권 배분을 점포 비중만 쓰는 방식에서 α를 섞는 방식으로 바꿨습니다(`market_area.allocation = store_and_flow_alpha`). 2026-10-05의 결정 D5(점포 비중 그대로)를 바꾼 것이고, 결과를 본 뒤의 결정입니다(`docs/allocation/decisions.md` D10).
+  공식 데이터셋 16(경기 유동인구)을 `paths.raw.gg_flow`로 등록했습니다. 스크립트는 `code/allocation/`, 팀 공유 표는 `code/team_tables/`, 팀의 R 코드와 결과표는 `docs/team_modeling/`으로 옮겼습니다.
+- **입력은 공식 데이터셋(`dataset/raw`의 01~16)뿐입니다.** 12·13(경기 카드소비·기상관측)은 2026-09-29 팀 결정으로 채택했습니다.
   14(소상공인시장진흥공단 상가(상권)정보 경기 9개 시, 2025년 6·10·12월)는 2026-10-03 태윤 결정으로 등록했습니다. 개인이 따로 받은 자료는 쓰지 않습니다.
   15(강남·춘천 지하철·철도역 위치, OpenStreetMap 2025-12-31)는 2026-10-03 태윤 결정으로 전달 폴더에서 뽑아 등록했습니다. 웹 지도 표시에만 씁니다.
   - 2026-10-04까지 있던 예외(CNN 상권 학습에 쓴 공식 데이터셋 밖의 공개 자료)는 2026-10-05에 CNN 상권을 빼면서 없어졌습니다.
 - 블록 1 = 메인 설정: 메인 분석 노트북이 모두 이 설정 하나로 돕니다.
-- 블록 2 = 민감도 목록: 메인 설정에서 **한 항목만** 바꾼 설정들입니다. 민감도 노트북(11)이 여기 등록한 것만 돌립니다.
+- 블록 2 = 민감도 목록: 메인 설정에서 **한 항목만** 바꾼 설정들입니다. 2026-10-11 전에는 민감도 노트북(11)이 여기 등록한 것만 돌렸습니다. 11 노트북을 팀 모델링으로 바꾼 뒤로는 02 노트북이 설정마다 이상기상 날 수를 세는 데만 씁니다(민감도 계산 함수는 `code/analysis.py`에 남아 있습니다).
 - 가설과 검정 방법, 채택 규칙은 `preregistration.md`에 있습니다. 이 파일은 그 검정이 쓰는 정의값만 둡니다.
 - **설정은 읽을 때 검사합니다.**
   - 다음 경우 노트북이 오류를 냅니다: 코드가 모르는 키, 빠진 키, 코드에 구현되지 않은 값, yaml 블록이 2개가 아닌 경우
@@ -127,6 +132,7 @@ paths:
     gg_card: "12_카드소비_경기_202201-202603.zip"            # 월별 zip 49개가 압축 없이 담긴 zip
     gg_weather: "13_기상관측_ASOS_AWS_경기_202201-202603.zip"  # 경기 ASOS·AWS·습도·특보 csv 16개
     gg_stores: "14_상가정보_경기9개시_202506_202510_202512.zip"  # 경기 9개 시 상가정보, '<시>_<시점>.csv' 27개 (2026-10-03 등록)
+    gg_flow: "16_유동인구_경기_202201-202603.zip"            # 경기 유동인구 (행정동 단위). 상권 배분 가중치 α의 경기 검증에만 쓴다 (2026-10-11 등록)
     stations: "15_지하철역_강남춘천_20251231.zip"   # 강남·춘천 지하철·철도역 위치 (OpenStreetMap 2025-12-31, '<시군구>_stations.geojson'). 웹 지도 표시용 (2026-10-03 등록)
 
 # 분석 기간: 카드 데이터 제공 기간 전체
@@ -631,6 +637,75 @@ classification:
   label_alt: {method: "normal_day_ratio_quantile", quantile: 0.10}
 
 # -----------------------------------------------------------------------------
+# 팀 모델링 (노트북 08·09·11, code/modeling.py). 2026-10-11 팀의 R 코드를 파이썬으로 옮기면서 더함
+#   기본 모델링 1.2 (modeling.R): 입력·출력, 겹, 스케일링, 모델 비교, 날씨를 뺀 비교
+#   Modeling_2 1.1: 경기 떼어 둔 해, 기온·강수 시나리오 효과
+#   원래 R 코드와 팀원이 R로 돌린 결과표는 docs/team_modeling/ 에 있다
+#   이상기상일(폭염일 또는 강수일)은 evaluation.event_days, 떼어 둔 해는 gyeonggi.period.holdout의 값을 그대로 쓴다
+# -----------------------------------------------------------------------------
+modeling:
+  # 입력 표: 팀 공유 표 "지역 × 공통 업종 × 날" (code/team_tables/make_team_tables.py가 만든다). paths.results_dir 기준 경로
+  table: "team_tables/지역_업종_날.parquet"
+  # 팀원이 R로 돌린 결과표 폴더 (저장소 기준). HGAM은 파이썬으로 옮기지 않아 이 표의 값을 읽는다
+  team_results_dir: "docs/team_modeling/기본_모델링_1.2"
+  # Modeling_2 1.1 보고서에 실린 경기 2025년 떼어 두기 값 (대조용. 보고서의 표에서 옮겨 적은 것)
+  team_holdout_reference: "docs/team_modeling/Modeling_2_1.1/holdout_reference.csv"
+  # 출력 Y = log(1 + 그날 그 지역 그 업종 결제금액). 스케일링하지 않는다
+  target: "log1p_amount"
+  # 추세 = 그해 이 날부터 며칠째인지
+  trend_origin: {month: 7, day: 1}
+  # 입력 X. 모든 모델이 같은 입력을 받는다 (기준 모델만 지역·업종·요일)
+  inputs:
+    categorical: ["region", "industry", "dow", "month"]
+    binary: ["is_holiday", "is_chuseok_break", "is_month_end"]
+    # Modeling_2 1.1에서 옮긴 계산(경기 떼어 둔 해, 시나리오 효과)에는 추석 당일 전후 3일을 날마다 따로 표시한 열 3개를 더 넣는다 (1.1의 기본 입력 F0)
+    binary_with_chuseok_days: ["is_holiday", "is_chuseok_break", "chuseok_day_1", "chuseok_day_2", "chuseok_day_3", "is_month_end"]
+    calendar_continuous: ["trend", "year_number"]      # 추세, 연도 (연도는 경기에만 변동이 있다)
+    weather_continuous: ["tmax_day", "rain_log"]       # 일최고기온(℃), log(1 + 일강수량 mm)
+  # 연속형 입력의 스케일링: z-점수. 평균·표준편차는 학습 자료로만 계산해 시험 자료에 그대로 적용한다
+  scaling: "zscore_train_only"
+  # 교차검증: 날짜 단위 5겹. 층 안에서 날짜를 섞어 겹마다 각 달의 날짜 수를 맞춘다 (관측 기간 안의 날을 맞히는 보간 성능)
+  #   strata: 자료마다 층을 나누는 열. 난수는 여기 적은 자료 순서대로 쓴다
+  #   rng: R 코드와 같은 겹이 나오도록 R의 set.seed(seed) 뒤 runif() 난수를 그대로 다시 만든다
+  cv:
+    n_folds: 5
+    seed: 2026
+    unit: "date"
+    rng: "r_mersenne_twister_runif"
+    strata: {"강남·춘천": ["month"], "경기": ["year", "month"]}
+  # 트리 모델: 튜닝 없이 고정 설정 (R 코드와 같은 값). xgboost의 seed는 R 코드에 없는 값이라 여기서 정했다
+  xgboost:
+    n_rounds: 1000
+    params: {objective: "reg:squarederror", eta: 0.05, max_depth: 8, min_child_weight: 5, subsample: 0.8, colsample_bytree: 0.8, seed: 2026}
+  lightgbm:
+    n_rounds: 1000
+    params: {objective: "regression", learning_rate: 0.05, num_leaves: 63, min_data_in_leaf: 20, feature_fraction: 0.9,
+             bagging_fraction: 0.8, bagging_freq: 1, verbose: -1}
+  n_threads: 2
+  # 목표로 삼은 오차: WAPE 10% 미만 (Modeling_2 1.1의 목표. 그림에 기준선으로 그리고, 미달이어도 그대로 적는다)
+  wape_goal: 0.10
+  # 떼어 둔 해 평가를 하는 자료 (학습 해와 시험 해는 gyeonggi.period.holdout)
+  holdout_dataset: "경기"
+  # 시나리오: 배경 날(months의 날)의 날씨 값 하나만 from → to로 바꿨을 때 모델이 예측하는 매출 변화
+  #   variable: tmax_day(일최고기온 ℃) 또는 rain_sum_day(일강수량 mm)
+  #   큰 비 시나리오는 일강수량으로 본 것이라 강한 비 정의(1시간 최대 15mm)와 다르고,
+  #   한파 시나리오도 최고기온으로 본 것이라 한파일 정의(최저기온)와 다르다
+  scenarios:
+    - {name: "기온 25→30℃", variable: "tmax_day", from: 25, to: 30, months: [7, 8], type: "기온"}
+    - {name: "기온 30→33℃", variable: "tmax_day", from: 30, to: 33, months: [7, 8], type: "기온"}
+    - {name: "기온 30→35℃", variable: "tmax_day", from: 30, to: 35, months: [7, 8], type: "기온"}
+    - {name: "기온 33→34℃", variable: "tmax_day", from: 33, to: 34, months: [7, 8], type: "기온"}
+    - {name: "기온 34→35℃", variable: "tmax_day", from: 34, to: 35, months: [7, 8], type: "기온"}
+    - {name: "강수 0→5mm", variable: "rain_sum_day", from: 0, to: 5, months: [7, 8, 9], type: "강수"}
+    - {name: "강수 0→10mm", variable: "rain_sum_day", from: 0, to: 10, months: [7, 8, 9], type: "강수"}
+    - {name: "강수 0→30mm", variable: "rain_sum_day", from: 0, to: 30, months: [7, 8, 9], type: "큰 비 (일강수량으로 봄)"}
+    - {name: "강수 0→50mm", variable: "rain_sum_day", from: 0, to: 50, months: [7, 8, 9], type: "큰 비 (일강수량으로 봄)"}
+    - {name: "최고기온 5→0℃", variable: "tmax_day", from: 5, to: 0, months: [12], type: "한파 (최고기온으로 봄)"}
+  # 시나리오를 믿을 만한지: 지역마다 양 끝 값 근처(기온 ±temp_window ℃, 강수 log(1 + mm) ±rain_log_window)를 관측한 날이
+  # 각각 min_days일 이상이고 두 값이 관측 범위 안이며, 배경에 든 주가 min_weeks주 이상
+  scenario_support: {temp_window: 1.0, rain_log_window: 0.3, min_days: 5, min_weeks: 8}
+
+# -----------------------------------------------------------------------------
 # 가설 검정 규칙 (preregistration.md 4절). v1 구현 예정
 # -----------------------------------------------------------------------------
 hypotheses:
@@ -814,7 +889,7 @@ market_area:
   #   상권 추정 매출 = Σ_묶음 (상권의 묶음 점포 수 × 지역 묶음 매출 ÷ 지역 묶음 점포 수). 점포는 main_snapshot 시점, 매출은 2025년 7~12월 합계
   #   배분 묶음은 KSIC 소분류(card.industry_map 첫 칸)이고, split_bundles의 묶음만 KSIC 세세분류 점포 코드로 나눈다.
   #   exclude_store_codes 점포는 배분에도 쓰지 않는다 (분석 제외 카드 업종의 짝)
-  allocation: "store_count_within_bundle"
+  allocation: "store_and_flow_alpha"
   # 종합 소매업(471)은 점포당 매출이 편의점 약 3억 원, 슈퍼·할인점 약 31억 원(강남, 7~12월)으로 크게 달라 세 묶음으로 나눈다
   split_bundles:
     "471-편의점": {industries: ["편의점"], store_codes: ["47122"]}
@@ -844,7 +919,77 @@ market_area:
                  "미용실": ["96112"], "일반의원": ["86201"], "치과의원": ["86202"], "한의원": ["86203"]}
 
 # -----------------------------------------------------------------------------
-# 유동인구 (dataset/01 SK 통신인구, 월 단위). 상권 연령 구성에만 쓴다.
+# 상권 배분 가중치 α (code/allocation/의 스크립트, 13·14 노트북). 2026-10-11에 experiments/의 실험 설정 두 개를 여기로 합침
+#   구·시 매출을 상권(행정동)에 나눌 때 점포 비중 p와 유동인구 비중 q를 섞는다: w = α·p + (1 − α)·q. α가 1이면 점포 비중만 쓰는 방식(H1)
+#   α는 경기 9개 시의 행정동 실제 매출로 검증해 업종마다 고른다 (code/allocation/validate_gyeonggi.py → 결과 폴더의 알파_업종별.csv)
+#   값을 정한 때와 그때 알고 있던 것은 docs/allocation/의 decisions.md(결정 D1~D10), 설정_기록_알파.md에 있다
+# -----------------------------------------------------------------------------
+allocation_alpha:
+  # 경기 검증 자료를 만드는 규칙 (그전 experiment_settings.md. 결정 D1~D4, 2026-10-05 태윤 승인. 모두 배분 결과를 보기 전에 정함)
+  gyeonggi_validation:
+    # 배분 검증에 쓰는 시: 모형 8개 시(gyeonggi.cities.main) + 용인. 시 매출을 행정동에 나누는 검증에는 날씨가 필요 없다
+    cities: ["광명시", "수원시", "시흥시", "안산시", "안양시", "용인시", "포천시", "하남시", "화성시"]
+    # 결정 D1. 유동인구의 옛 행정동코드 → 카드의 행정동코드 (이름과 코드만 바뀐 동)
+    dong_crosswalk:
+      "41450570": "41450630"    # 하남 풍산동 → 미사3동 (유동인구 2023-06부터 새 코드)
+      "41171610": "41171611"    # 안양 석수3동 → 충훈동 (유동인구 2024-03부터 새 코드)
+      "41173550": "41173552"    # 안양 관양1동 → 관양동
+      "41173560": "41173559"    # 안양 관양2동 → 인덕원동
+    # 결정 D1. 새로 생긴 동이 유동인구에 없는 달은 그 시를 검증에서 뺀다 (시흥 거북섬동, 화성 동탄9동)
+    city_start_month:
+      "시흥시": "202308"
+      "화성시": "202308"
+    # 유동인구(공식 데이터셋 16)를 카드 자료의 구간에 맞추는 규칙
+    flow:
+      hour_aggregate: "mean"            # 카드 시간대로 묶을 때 그 구간에 드는 시각들의 값을 평균
+      age_map:                          # 유동인구 5세 구간(구간이 시작하는 나이) → 분석 연령대
+        "10대": [10, 15]
+        "20대": [20, 25]
+        "30대": [30, 35]
+        "40대": [40, 45]
+        "50대": [50, 55]
+        "60대 이상": [60, 65, 70]
+      nationality: "all"                # 결정 D3. 내·외국인을 더해서 쓴다
+      usual: "month_dow"                # 결정 D2. "평소 유동인구" = 그 달의 요일별 일평균
+      usual_compare: ["month"]
+    # 결정 D4. 점포를 공통 업종에 넣을 때 KSIC 소분류 전체가 아니라 세세분류로 좁히는 업종
+    store_ksic11:
+      "861": ["86101"]                                      # 종합병원 (2026-10-09에 공통 업종에서 빠져 지금은 쓰이지 않음)
+      "478": ["47811", "47812", "47813"]                    # 화장품·의약품 소매: 의약품·의료용품, 의료용 기구, 화장품
+      "961": ["96111", "96112", "96113", "96119"]           # 미용서비스: 이용업과 미용업
+      "476": ["47611", "47612", "47631", "47632"]           # 문화·여가용품 소매: 서적, 문구, 운동용품, 자전거
+      "475": ["47511", "47512", "47513", "47519", "47520", "47591", "47592", "47599"]   # 가정·생활용품 소매: 악기(47593)만 제외
+    # 결정 D4. 행정동마다 점포를 셀 때 쓰는 상가정보(공식 데이터셋 14)의 시점
+    store_snapshot: "202506"
+  # α 검증의 규칙 (그전 alpha_settings.md. 2026-10-09 태윤 승인, 검증 결과를 보기 전에 정함)
+  alpha:
+    grid_step: 0.05                               # α 후보: 0부터 1까지 이 간격
+    metric: "wape"                                # 오차 = Σ|나눈 값 − 실제| ÷ Σ실제 (날 × 행정동 × 공통 업종). 2로 나누지 않는다
+    tie: "closest_to_1"                           # 오차가 같은 후보가 여럿이면 1에 가까운 값(점포 비중 쪽)
+    validation: "leave_one_city_out"              # 시 하나를 빼고 나머지 시로 α를 고른 뒤 뺀 시에서 오차를 잰다
+    choice_rule: "industry_if_lower_validation_wape"   # 업종별 α의 검증 오차가 공통 α보다 낮을 때만 업종별 α를 쓴다
+  flow_share:
+    only_units_with_stores: true                  # 유동인구 비중 q는 그 업종 점포가 있는 단위끼리만 계산한다
+    no_store_in_region: {p: "equal", q: "all_units"}   # 그 업종 점포가 지역 전체에 하나도 없을 때 (경기 검증)
+  gangnam_chuncheon:
+    # 두 단계: 1) 상권 전체 몫 = 그 업종 점포 가운데 상권 안에 있는 비중 (α를 쓰지 않음)  2) 상권끼리 나눌 때만 w = α·p + (1 − α)·q
+    stages: "inside_share_by_stores_then_alpha_within_markets"
+    store_scope: "common_industry_ksic_minus_excluded_codes"
+    # 평소 유동인구를 만드는 SK텔레콤 요일별 파일 (flow.table의 성·연령 파일과 다른 파일)
+    flow_table: "flow_wkdy_pop"
+    flow_weekday_columns: {FLOW_POP_CNT_MON: 0, FLOW_POP_CNT_TUS: 1, FLOW_POP_CNT_WED: 2, FLOW_POP_CNT_THU: 3,
+                           FLOW_POP_CNT_FRI: 4, FLOW_POP_CNT_SAT: 5, FLOW_POP_CNT_SUN: 6}
+    no_flow: "use_p"                              # 그 업종 점포가 있는 상권의 유동인구 합이 0인 달·요일은 p만 쓴다
+    outside_label: "상권 밖"
+  # 13·14 노트북과 웹페이지에 넣는 방법 (2026-10-11 태윤 결정)
+  #   unit_share: 상권(행정동) × 업종 묶음의 몫은 하나로 둔다. 날마다의 w를 그 묶음의 184일 지역 매출로 가중 평균한 값
+  #   bundles_without_alpha: α가 없는 묶음(공통 업종 17개에 들지 않는 소분류)은 점포 비중만 쓴다(α = 1).
+  #     종합 소매의 세 묶음(편의점, 슈퍼·할인점, 기타)은 종합 소매(471)의 α를 똑같이 쓴다
+  unit_share: "sales_weighted_period_mean"
+  bundles_without_alpha: "store_share_only"
+
+# -----------------------------------------------------------------------------
+# 유동인구 (dataset/01 SK 통신인구, 월 단위). 상권 연령 구성에 쓴다 (상권 배분의 요일별 유동인구는 allocation_alpha.gangnam_chuncheon).
 # table·dedup은 전처리(단계 7)에서 쓰고, overlay·age_correction은 상권 추정(13 노트북)에서 쓴다
 # -----------------------------------------------------------------------------
 flow:
@@ -1150,6 +1295,7 @@ web:
   # 결과에 붙이는 모형 이름. 팀원이 다른 모형 결과로 표를 채우면 그 이름으로 바꾼다 (web/DATA_CONTRACT.md). 더미 값은 "dummy"
   model_id: "m3_v1"
   classifier_id: "m4_v1"            # 급감 확률 증가(분류 모델 M4, 보완 라벨)
+  performance_id: "team_modeling_v1"   # 예측 성능 비교 표(09·11 노트북의 팀 모델링: 기준·다중선형회귀·HGAM·XGBoost·LightGBM). 2026-10-11 추가
   # 탭 1·2 프리셋 시나리오 순서 (market_area.scenarios의 이름)
   preset_order: ["rain", "rain_with_strong", "heat"]
   # 2026년 기록 프리셋 (탭 1·2, 직접 조정 값이라 구간·등급·급감 확률이 없음). temp: "base" = 직접 조정 기준 기온. 출처는 탭 5에 적는다

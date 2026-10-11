@@ -1,9 +1,10 @@
 """공통 도구: 설정 읽기와 검사, 파일 위치, 전처리 결과 읽기, 분석 결과 저장.
 
-이 프로젝트의 파이썬 파일은 세 개입니다.
+이 프로젝트의 파이썬 파일은 네 개입니다.
 - common.py     (이 파일) 설정(settings.md)을 읽고 검사하며, 파일을 읽고 저장하는 도구
 - preprocess.py 공식 데이터셋(dataset/raw)을 분석 입력(dataset/processed)으로 바꾸는 전처리 전부
 - analysis.py   분석 노트북(notebooks/01~14, 5단계 판)이 부르는 분석 함수
+- modeling.py   팀 모델링(노트북 08·09·11): 팀 공유 표로 모델을 비교하는 함수 (팀의 R 코드를 옮긴 것)
 
 원칙
 - 정의값(폭염 기준, 공휴일, 결측 처리 등)은 모두 settings.md 한 곳에 있습니다. 코드에는 정의값을 두지 않습니다.
@@ -129,7 +130,7 @@ SCHEMA = {
     "hypotheses.require_same_sign": _u([True]), "hypotheses.require_cv_improvement": _u([True]), "hypotheses.subsets": _u(kind=MAP), "hypotheses.n11": _u(kind=MAP),
     "subway.stations": _u(kind=MAP), "subway.lines": _u(kind=MAP),
     "warnings.target": _u(kind=MAP), "warnings.types": _u(),
-    "market_area.main_snapshot": _u(), "market_area.allocation": _u(["store_count_within_bundle"]),
+    "market_area.main_snapshot": _u(), "market_area.allocation": _u(["store_count_within_bundle", "store_and_flow_alpha"]),
     "market_area.no_store_card_industries": _u(), "market_area.split_bundles": _u(kind=MAP), "market_area.vulnerability": _u(kind=MAP),
     "market_area.amount_range": _u(kind=MAP), "market_area.scenarios": _u(kind=MAP),
     "flow.table": _u(["flow_age_pop"]), "flow.dedup": _u(["drop_exact_duplicate_rows"]), "flow.overlay": _u(["point_in_market"]), "flow.age_correction": _u(["card_by_bundle_times_flow_ratio"]),
@@ -145,7 +146,7 @@ SCHEMA = {
     "gyeonggi.calendar.chuseok_core": _u(kind=MAP), "gyeonggi.slots": _u(kind=MAP), "gyeonggi.cases": _u(kind=MAP),
     "gyeonggi.subsets": _u(kind=MAP), "gyeonggi.slots_n4": _u(kind=MAP), "gyeonggi.warnings_until": _u(),
     # 웹페이지 (14 노트북). 2026-10-01 웹 페이지 개편에서 추가
-    "web.model_id": _u(), "web.classifier_id": _u(), "web.preset_order": _u(), "web.record_presets": _u(kind=MAP),
+    "web.model_id": _u(), "web.classifier_id": _u(), "web.performance_id": _u(), "web.preset_order": _u(), "web.record_presets": _u(kind=MAP),
     "web.direct.temp_grid": _u(kind=MAP), "web.direct.base_temp": _u(["model_heat_reference"]), "web.direct.unit": _u(["industry_age"]),
     "web.direct.weights": _u(["preset"]), "web.direct.rain_grid_mmh": _u(), "web.direct.rain_to_terms": _u(kind=MAP),
     "web.direct.rain_rare_mmh": _u(), "web.direct.curve_heat_term": _u(["curve_only"]), "web.direct.curve_grid": _u(kind=MAP),
@@ -153,6 +154,24 @@ SCHEMA = {
     "web.date_view.play_ms": _u(), "web.date_view.play_speeds": _u(kind=MAP), "web.date_view.play_spans": _u(),
     "web.dong.simplify_m": _u(), "web.response_cards": _u(), "web.dummy": _u(kind=MAP),
     "web.market_names": _u(kind=MAP), "web.stations.merge_same_name_m": _u(),
+    # 팀 모델링 (노트북 08·09·11, code/modeling.py). 2026-10-11 팀의 R 코드를 옮기면서 추가
+    "modeling.table": _u(), "modeling.team_results_dir": _u(), "modeling.team_holdout_reference": _u(),
+    "modeling.target": _u(["log1p_amount"]),
+    "modeling.trend_origin": _u(kind=MAP), "modeling.inputs.categorical": _u(), "modeling.inputs.binary": _u(),
+    "modeling.inputs.binary_with_chuseok_days": _u(), "modeling.inputs.calendar_continuous": _u(),
+    "modeling.inputs.weather_continuous": _u(), "modeling.scaling": _u(["zscore_train_only"]),
+    "modeling.cv.n_folds": _u(), "modeling.cv.seed": _u(), "modeling.cv.unit": _u(["date"]),
+    "modeling.cv.rng": _u(["r_mersenne_twister_runif"]), "modeling.cv.strata": _u(kind=MAP),
+    "modeling.xgboost.n_rounds": _u(), "modeling.xgboost.params": _u(kind=MAP),
+    "modeling.lightgbm.n_rounds": _u(), "modeling.lightgbm.params": _u(kind=MAP),
+    "modeling.n_threads": _u(), "modeling.wape_goal": _u(), "modeling.holdout_dataset": _u(), "modeling.scenarios": _u(),
+    "modeling.scenario_support.temp_window": _u(), "modeling.scenario_support.rain_log_window": _u(),
+    "modeling.scenario_support.min_days": _u(), "modeling.scenario_support.min_weeks": _u(),
+    # 상권 배분 가중치 α (code/allocation/, 13·14 노트북). 2026-10-11에 experiments/의 실험 설정을 합침
+    "allocation_alpha.gyeonggi_validation": _u(kind=MAP), "allocation_alpha.alpha": _u(kind=MAP),
+    "allocation_alpha.flow_share": _u(kind=MAP), "allocation_alpha.gangnam_chuncheon": _u(kind=MAP),
+    "allocation_alpha.unit_share": _u(["sales_weighted_period_mean"]),
+    "allocation_alpha.bundles_without_alpha": _u(["store_share_only"]),
 }
 _PATS = [(p.split("."), s) for p, s in SCHEMA.items()]
 

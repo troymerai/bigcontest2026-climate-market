@@ -1,0 +1,6 @@
+config_id,model,description,WAPE,log_MAE,bias,same_as_notebook
+naive_mean_F0_none,baseline,기준 (칸 × 요일 평균),0.166160,0.209090,-0.097121,1
+linear_F0_S0,linear,다중선형회귀 (기본 입력),0.136341,0.163215,-0.054879,1
+hgamC_F0_none,hgam,HGAM (기본 입력. 기본 모델링 1.2의 HGAM과 식이 조금 다름),0.139739,0.167261,-0.055097,0
+lgb_F0_none,lightgbm,LightGBM (기본 입력. 설정을 튜닝함),0.131664,0.158487,-0.084465,0
+linear_F2_S1,linear,다중선형회귀 (과거 매출을 넣은 입력. 1.1이 교차검증으로 고른 모델),0.155111,0.189550,-0.068260,0

@@ -10,9 +10,12 @@ dataset/raw/*
 dataset/processed/
 dataset/results/*
 # 예외: 팀 공유 분할표 (날짜와 겹 번호뿐, 카드 값 없음)
+#   fold_table.csv  2026-10-11부터 09 노트북이 만드는 날짜 → 겹 표 (월 층화 날짜 5겹)
+#   split_table.csv 2026-10-05의 주 단위 분할표. 지금은 만드는 노트북이 없고, 같은 값이 팀 공유 표의 cv_fold·holdout 열에 있다
 !dataset/results/09_예측_성능/
 dataset/results/09_예측_성능/*
 !dataset/results/09_예측_성능/split_table.csv
+!dataset/results/09_예측_성능/fold_table.csv
 
 # 웹페이지 데이터 (카드 데이터에서 나온 값): 14 노트북이 만든다
 web/data/
