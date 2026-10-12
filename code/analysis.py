@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import io
 import json
+import platform
 import time
 import warnings
 import zipfile
@@ -423,7 +424,7 @@ def bh(p: np.ndarray) -> np.ndarray:
 #   (표시할 행 고르기·정렬·변환은 호출하는 쪽에서 끝낸 뒤 넘긴다).
 #   모든 그림은 탐색적 결과다. 제목에 "탐색적"을 붙인다.
 # ==============================================================================================================
-FONT = "Malgun Gothic"
+FONT = "AppleGothic" if platform.system() == "Darwin" else "Malgun Gothic"   # 맥에는 Malgun Gothic이 없다
 # 이벤트 색: 폭염 빨강, 한파 파랑, 강수 초록, 고습도 보라. 하락 파랑, 상승 빨강
 COLORS = {"heat": "red", "cold": "blue", "rain": "darkgreen", "humid": "purple", "down": "blue", "up": "red",
           "rain_strong": "black", "tropical_night": "darkorange", "warning_rain": "teal"}
@@ -432,7 +433,7 @@ EVENT_KR = {"heat": "폭염", "rain": "강수일", "rain_strong": "강한 비", 
 
 
 def use_korean_font():
-    """한글 그림 글꼴(Malgun Gothic)과 음수 부호 표시."""
+    """한글 그림 글꼴(윈도우 Malgun Gothic, 맥 AppleGothic)과 음수 부호 표시."""
     mpl.rcParams["font.family"] = FONT
     mpl.rcParams["axes.unicode_minus"] = False
 
