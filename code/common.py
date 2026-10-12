@@ -192,6 +192,9 @@ SCHEMA = {
     "allocation_retest.extreme.percentile": _u(), "allocation_retest.extreme.min_days": _u(),
     "allocation_retest.extra_industry_sets": _u(kind=MAP),
     "allocation_retest.pair_regions.extended_top": _u(), "allocation_retest.pair_regions.eval_year": _u(),
+    "allocation_retest.store_weights.big_store_names": _u(kind=MAP), "allocation_retest.store_weights.building_size_bins": _u(),
+    "allocation_retest.store_weights.min_stores_per_kind": _u(),
+    "allocation_retest.store_weights.fit": _u(["nonnegative_least_squares"]), "allocation_retest.store_weights.min_weight_ratio": _u(),
 }
 _PATS = [(p.split("."), s) for p, s in SCHEMA.items()]
 

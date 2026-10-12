@@ -12,6 +12,7 @@
     python code/allocation_retest/diagnose_errors.py    # 지금 값 다시 내기, 오차가 큰 곳, 매출 쏠림
     python code/allocation_retest/compare_methods.py    # α 나누기, 연령대별 유동인구, 극단값, 업종 집합
     python code/allocation_retest/pair_regions.py       # 대응 지역 안에서 재기
+    python code/allocation_retest/store_weights.py      # 점포를 종류마다 다른 무게로 세기
 """
 import sys
 import time
