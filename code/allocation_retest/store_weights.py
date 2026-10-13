@@ -19,7 +19,7 @@
   - 대응_지역.csv         대응 지역 안에서 다시 잰 오차 (지금 방식 대 가장 나은 방식)
   - 강남_확인.csv         강남 행정동의 서울 추정매출 몫과 방식마다의 점포 몫의 거리
   - 적용_가능성.csv       강남·춘천 점포의 종류 구성 (경기와 견줌)
-- 모든 결과는 탐색적이다. 13·14 노트북과 웹페이지의 상권 배분은 바꾸지 않는다.
+- 모든 결과는 탐색적이다. 12·13 노트북과 웹페이지의 상권 배분은 바꾸지 않는다.
 """
 import io
 import re
@@ -303,7 +303,7 @@ def target_region_stores(cfg: dict, rules: dict) -> pd.DataFrame:
 def gangnam_check(cfg: dict, target_stores: pd.DataFrame, final_models: dict) -> pd.DataFrame:
     """강남 행정동의 서울 추정매출 몫(공식 데이터셋 04)과 점포 몫의 거리 Σ|점포 몫 − 추정매출 몫|. 낮을수록 가깝다.
 
-    서비스 업종과 세세분류의 짝은 13 노트북이 쓰는 것(settings.md market_area.amount_range.band_pairs)만 쓴다.
+    서비스 업종과 세세분류의 짝은 12 노트북이 쓰는 것(settings.md market_area.amount_range.band_pairs)만 쓴다.
     추정매출도 추정값이라, 어느 쪽이 "맞다"가 아니라 무게를 준 몫이 그쪽으로 가까워지는지만 본다.
     """
     amount_rules = common.get(cfg, "market_area.amount_range")

@@ -4,7 +4,7 @@
   1) 상권 전체에 갈 몫 = 그 업종 점포 중 상권 안에 있는 비율 (α 안 씀, 나머지는 "상권 밖")
   2) 상권끼리는 w = α·p + (1-α)·q
 α=1이면 점포 비중만 쓰는 것(H1)과 같다. 이 표는 공통 업종 17개 × 날 단위다.
-13 노트북의 상권 추정도 같은 식과 같은 α를 쓰지만 단위가 다르다(업종 묶음, 184일 매출로 평균한 몫 하나).
+12 노트북의 상권 추정도 같은 식과 같은 α를 쓰지만 단위가 다르다(업종 묶음, 184일 매출로 평균한 몫 하나).
 
 실행: python code/allocation/apply_gangnam_chuncheon.py   (validate_gyeonggi.py 먼저)
 결과: dataset/results/allocation/강남춘천_적용/  (카드 값 있으니 git에 올리면 안 됨)
@@ -92,7 +92,7 @@ is_region = stores["region"].isin(REGIONS)
 is_common_industry = stores["ksic_group"].isin(INDUSTRIES)
 stores = stores[is_snapshot & is_region & is_common_industry]
 
-# 카드 쪽에서 빠진 업종(컴퓨터, LPG, 복권 등) 점포는 13 노트북처럼 여기서도 뺌
+# 카드 쪽에서 빠진 업종(컴퓨터, LPG, 복권 등) 점포는 12 노트북처럼 여기서도 뺌
 keep_store = ~stores["ksic11"].isin(EXCLUDED_STORE_CODES).to_numpy()
 n_excluded_stores = stores[~keep_store].groupby(["region", "ksic_group"]).size()
 # 화장품·미용 같은 몇몇 업종은 세세분류로 좁혀서 셈 (D4)
@@ -169,7 +169,7 @@ MONTHS = sorted(flow_points["month"].unique())
 sales_months = sorted(DATES.strftime("%Y%m").unique())
 assert MONTHS == sales_months, "유동인구의 달이 매출의 달과 다르다"
 
-# 격자점이 상권 폴리곤 안에 들어가면 그 상권 것으로 침 (13 노트북 방식 그대로)
+# 격자점이 상권 폴리곤 안에 들어가면 그 상권 것으로 침 (12 노트북 방식 그대로)
 points = flow_points[["region", "x", "y"]].drop_duplicates()
 point_geometry = gpd.points_from_xy(points["x"], points["y"])
 points_geo = gpd.GeoDataFrame(points, geometry=point_geometry, crs=CRS)
@@ -554,7 +554,7 @@ t = pd.read_csv("{TABLE_NAME}.csv", encoding="utf-8-sig", dtype={{"ksic_group": 
 
 ## 알아 둘 것
 
-1. **13 노트북의 상권 금액과 단위가 다릅니다.** 13 노트북은 KSIC 소분류 묶음(종합 소매를 셋으로 나눔)으로 7\\~12월 합계를 나누고, 짝이 되는 점포가 없는 카드 업종(백화점, 면세점, 쇼핑몰 등)은 뺍니다.
+1. **12 노트북의 상권 금액과 단위가 다릅니다.** 12 노트북은 KSIC 소분류 묶음(종합 소매를 셋으로 나눔)으로 7\\~12월 합계를 나누고, 짝이 되는 점포가 없는 카드 업종(백화점, 면세점, 쇼핑몰 등)은 뺍니다.
    이 표는 공통 업종 {N_INDUSTRIES}개 × 날이고, **"종합 소매"에 백화점·면세점·쇼핑몰 매출이 들어 있습니다.** 이 매출도 종합 소매 점포(편의점, 슈퍼마켓 등) 수와 유동인구로 나뉩니다.
 2. `region_amount`가 빈칸인 줄({n_blank_rows:,}개)은 그 업종의 첫 결제일 전이거나 마지막 결제일 뒤입니다(팀 공유 표와 같음). 추정 매출도 빈칸입니다.
 3. 점포는 {STORE_SNAPSHOT} 상가정보 한 시점입니다. 공통 업종에 넣는 점포의 범위는 경기 검증과 같고(다섯 업종은 KSIC 세세분류로 좁힘), 강남·춘천 카드에서 뺀 업종의 짝이 되는 점포({', '.join(EXCLUDED_STORE_CODES)})는 세지 않았습니다.
