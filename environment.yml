@@ -33,7 +33,7 @@ dependencies:
   # xgboost는 CPU용 빌드로 고정한다 (GPU용 빌드가 잡히면 다른 패키지가 따라 바뀐다)
   - py-xgboost=3.2.0=cpu_py311*
   - lightgbm=4.7.0
-  # 짝 지역 재학습(code/pair_region/)의 튜닝과 모델. 2026-10-11에 이 환경에 설치했다 (노트북 01~14는 쓰지 않는다).
+  # 짝 지역 재학습(code/pair_region/)의 튜닝과 모델. 2026-10-11에 이 환경에 설치했다 (노트북 01~13은 쓰지 않는다).
   # 함께 깔린 것: alembic, sqlalchemy, colorlog, plotly, graphviz 등 23개. 그전 패키지는 ca-certificates와 openssl만 새 판으로 바뀌었다
   - optuna=4.6.0
   - catboost=1.2.10

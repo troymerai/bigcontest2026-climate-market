@@ -17,7 +17,7 @@ dataset/results/09_예측_성능/*
 !dataset/results/09_예측_성능/split_table.csv
 !dataset/results/09_예측_성능/fold_table.csv
 
-# 웹페이지 데이터 (카드 데이터에서 나온 값): 14 노트북이 만든다
+# 웹페이지 데이터 (카드 데이터에서 나온 값): 13 노트북이 만든다
 web/data/
 
 # 노트북 PDF (출력에 카드 값이 있음)
