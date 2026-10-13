@@ -5,6 +5,7 @@
 - preprocess.py 공식 데이터셋(dataset/raw)을 분석 입력(dataset/processed)으로 바꾸는 전처리 전부
 - analysis.py   분석 노트북(notebooks/01~14, 5단계 판)이 부르는 분석 함수
 - modeling.py   팀 모델링(노트북 08·09·11): 팀 공유 표로 모델을 비교하는 함수 (팀의 R 코드를 옮긴 것)
+(따로 돌리는 스크립트 폴더: team_tables/ 팀 공유 표, allocation/ 상권 배분 가중치 α, pair_region/ 짝 지역 재학습)
 
 원칙
 - 정의값(폭염 기준, 공휴일, 결측 처리 등)은 모두 settings.md 한 곳에 있습니다. 코드에는 정의값을 두지 않습니다.
@@ -172,6 +173,19 @@ SCHEMA = {
     "allocation_alpha.flow_share": _u(kind=MAP), "allocation_alpha.gangnam_chuncheon": _u(kind=MAP),
     "allocation_alpha.unit_share": _u(["sales_weighted_period_mean"]),
     "allocation_alpha.bundles_without_alpha": _u(["store_share_only"]),
+    # 짝 지역 재학습 (code/pair_region/). 2026-10-11 랩미팅 뒤 추가. 노트북은 읽지 않는다
+    "pair_region.targets": _u(), "pair_region.gyeonggi_years": _u(),
+    "pair_region.candidates.extra_cities": _u(kind=MAP), "pair_region.candidates.excluded_cities": _r(MAP),
+    "pair_region.candidates.max_station_km": _u(), "pair_region.candidates.max_missing_hour_share": _u(),
+    "pair_region.candidates.units": _u(), "pair_region.candidates.require_all_industries": _u([True]),
+    "pair_region.split.test_share": _u(), "pair_region.split.n_folds": _u(), "pair_region.split.seed": _u(),
+    "pair_region.split.strata": _u([["month"]]),
+    "pair_region.search.top_singles": _u(), "pair_region.search.max_partners": _u(), "pair_region.search.min_gain_in_se": _u(),
+    "pair_region.search.no_overlap": _u([True]), "pair_region.search.recheck_fold_seeds": _u(),
+    "pair_region.search.noise_seeds": _u(),
+    "pair_region.tuning.n_trials": _u(), "pair_region.tuning.seed": _u(), "pair_region.tuning.n_threads": _u(),
+    "pair_region.tuning.n_trees": _u(kind=MAP), "pair_region.tuning.fixed": _u(kind=MAP), "pair_region.tuning.space": _u(kind=MAP),
+    "pair_region.industry_sets": _u(kind=MAP),
 }
 _PATS = [(p.split("."), s) for p, s in SCHEMA.items()]
 
