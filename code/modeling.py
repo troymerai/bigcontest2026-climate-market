@@ -1,4 +1,4 @@
-"""팀 모델링: 날씨와 달력 정보로 그날 매출을 맞히는 모델 비교 (노트북 08·09·11이 부른다).
+"""팀 모델링: 날씨와 달력 정보로 그날 매출을 맞히는 모델 비교 (노트북 08·09·10이 부른다).
 
 팀이 R로 쓴 코드를 파이썬으로 옮긴 것이다. 원래 R 코드는 docs/team_modeling/ 에 있다.
 - 기본 모델링 1.2 (modeling.R): 입력·출력, 월 층화 날짜 5겹, 스케일링, 모델 비교, 날씨를 뺀 비교
@@ -9,7 +9,7 @@
 - Modeling_2 1.1의 피처 단계 F1·F2, Elastic Net, CatBoost, GAM, 트리 튜닝
 
 정의값(겹 수, 난수 씨앗, 입력 열, 트리 설정, 시나리오)은 settings.md의 modeling 절에서 읽는다.
-09·11 노트북이 저장한 결과를 웹페이지 표로 바꾸는 함수(web_tables)는 14 노트북에서 analysis.web_data가 부른다.
+09·10 노트북이 저장한 결과를 웹페이지 표로 바꾸는 함수(web_tables)는 13 노트북에서 analysis.web_data가 부른다.
 """
 from __future__ import annotations
 
@@ -839,9 +839,9 @@ def effect_heatmap(axis, effect_grid: pd.DataFrame, supported_grid: pd.DataFrame
 
 
 # ==============================================================================================================
-# 11. 웹페이지에 보여 줄 표 (14 노트북에서 analysis.web_data가 부른다)
+# 11. 웹페이지에 보여 줄 표 (13 노트북에서 analysis.web_data가 부른다)
 # ==============================================================================================================
-# 웹 표의 이름 → (결과 폴더의 키, 파일 이름). 폴더 키는 analysis.RESULT_DIRS의 키다 (evaluation = 09 노트북, sensitivity = 11 노트북)
+# 웹 표의 이름 → (결과 폴더의 키, 파일 이름). 폴더 키는 analysis.RESULT_DIRS의 키다 (evaluation = 09 노트북, sensitivity = 10 노트북)
 WEB_RESULT_FILES = {
     "model_scores": ("evaluation", "model_summary.csv"),
     "weather_contribution": ("sensitivity", "weather_contribution.csv"),
@@ -854,8 +854,8 @@ def web_tables(cfg: dict, read_result) -> dict:
 
     read_result(폴더 키, 파일 이름)은 노트북 결과 파일을 표로 읽어 주는 함수다 (analysis.web_data가 넘긴다).
     - model_scores          자료 × 모델의 예측 성능 (09 노트북). HGAM은 팀원이 R로 돌린 값
-    - weather_contribution  자료 × 모델의 날씨 기여 (11 노트북 1절)
-    - holdout_scores        모델마다 보간 성능과 떼어 둔 해 성능 (11 노트북 2절)
+    - weather_contribution  자료 × 모델의 날씨 기여 (10 노트북 1절)
+    - holdout_scores        모델마다 보간 성능과 떼어 둔 해 성능 (10 노트북 2절)
     - meta                  겹 수, 목표 WAPE, 떼어 둔 해 같은 설정값
     화면 규칙에 맞춰 WAPE와 치우침은 %로 바꾸고, 모델 이름은 화면에 보이는 이름으로 바꾼다.
     """

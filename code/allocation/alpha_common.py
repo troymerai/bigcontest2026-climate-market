@@ -58,7 +58,7 @@ def store_and_flow_shares(store_count: np.ndarray, usual_flow: np.ndarray,
 
     store_count: (단위, 업종), usual_flow: (단위, 날)
     반환: p (단위, 업종), q (단위, 업종, 날), q를 만들 수 있었는지 (업종, 날)
-    식은 code/analysis.py에 있다. 13·14 노트북의 상권 배분이 같은 함수를 쓰게 하려는 것이다.
+    식은 code/analysis.py에 있다. 12·13 노트북의 상권 배분이 같은 함수를 쓰게 하려는 것이다.
     """
     import analysis
     return analysis.store_and_flow_shares(store_count, usual_flow, settings["flow_share"])

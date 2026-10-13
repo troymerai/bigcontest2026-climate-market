@@ -263,4 +263,4 @@
 
 실행 기록은 팀 내부 작업 기록 `gg_flow_model_compare_2026-10-05`의 `stage1_logs`에 있습니다.
 
-원자료, 노트북 01\~14, `code/`, `settings.md`, `preregistration.md`는 바꾸지 않았습니다.
+원자료, 노트북 01\~13, `code/`, `settings.md`, `preregistration.md`는 바꾸지 않았습니다.

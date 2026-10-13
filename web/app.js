@@ -1,10 +1,12 @@
 "use strict";
 // 이상기상과 상권 매출 웹페이지 (탭 5개: 지원 대상 찾기, 우리 상권, 날씨와 매출의 관계, 날짜로 보기, 방법과 한계).
-// 데이터는 14 노트북(5단계 판, 웹페이지 데이터 만들기)이 만든 data/data.js(window.WEB_DATA)뿐이다. 키마다 뜻과 형식은 DATA_CONTRACT.md에 있다.
+// 데이터는 13 노트북(5단계 판, 웹페이지 데이터 만들기)이 만든 data/data.js(window.WEB_DATA)뿐이다. 키마다 뜻과 형식은 DATA_CONTRACT.md에 있다.
 // 브라우저에서 모형을 다시 맞추지 않는다. 브라우저 계산은 아래뿐이다.
-//   1) 매출선: 지역 일별 매출 × 단위의 몫(market_comp의 share) × 연령 보정 계수 (13 노트북의 배분 규칙과 같음)
+//   1) 매출선: 지역 일별 매출 × 단위의 몫(market_comp의 share) × 연령 보정 계수 (12 노트북의 배분 규칙과 같음)
 //   2) 직접 조정: 단위 변화율 = Σ 추정 매출 비중 × 연령 비중 × 묶음·연령 효과 (프리셋과 같은 가중). 효과는 data.js direct 표에서 읽는다
-//   3) 날짜로 보기: 그날 단위 추정 매출 ÷ 평상시 − 1, 시나리오 = 그날 추정 매출 × exp(f(시나리오 기온) − f(실제 기온) + 강수 항 차이)
+//   3) 날짜로 보기: 그날 단위 추정 매출 ÷ 평상시 − 1, 시나리오 = 그날 추정 매출 × exp(f(시나리오 기온) − f(실제 기온) + 강수 단계 값의 차이)
+// 효과는 팀 모형(칸별 다중선형회귀, 12 노트북 5-1절)에서 온다. 팀 모형은 95% 구간을 내지 않아 구간(lo·hi)이 null이다.
+// 구간이 있는 모형으로 바꾸면(DATA_CONTRACT.md) 같은 화면이 구간을 보여 준다 (HAS_CI)
 window.addEventListener("error", (e) => {   // 스크립트 오류를 화면에 알린다 (data.js 없음, 라이브러리 로드 실패 등)
   const box = document.getElementById("errbox");
   if (box) { box.style.display = "block"; box.textContent = "페이지를 여는 중 문제가 생겼습니다: " + (e.message || e) + " (data/data.js와 vendor/ 폴더를 확인하세요)"; }
@@ -20,6 +22,10 @@ const REG_COLOR = ["#1f5f8b", "#d07a1a", "#6a3d9a"];
 const WEEK = ["일", "월", "화", "수", "목", "금", "토"];
 const DG = D.direct, CV = D.curves, DV = D.meta.date_view;
 const NG = DG.grid.length;                  // 직접 조정 배열의 마지막 칸(NG번째) = 기준 기온
+const HAS_CI = D.filter_effects.some((r) => r.lo != null && r.hi != null);   // 프리셋 효과에 95% 구간이 있는가 (팀 모형은 없음)
+const PRESET_ONLY = HAS_CI ? "95% 구간·등급" : "등급";   // 프리셋에서만 보여 주는 것 (지역 안 상대 순위)
+const MODEL_KR = "팀 모형(칸별 다중선형회귀)";
+const NO_EFFECT = "팀 모형의 공통 업종 17개에 없어 효과가 없습니다";
 const TMAX = DG.grid[NG - 1];
 // 상권 정의는 밀집 중심 하나다 (팀 결정 2026-10-05, data.js의 market_sets.main). 그전의 비교용 정의 버튼(?def=)과 탭 6(?compare=, #t6)은 뺐고,
 // 예전 주소로 열면 메인 정의로 열고 안내만 한다
@@ -130,22 +136,20 @@ function directUnit(reg, comp, only = null, ti = tIdx(), ri = rIdx()) {   // →
 function directRegion(reg, g = ALL, ti = tIdx(), ri = rIdx()) {   // 지역 × 묶음(전체 포함): 지역 효과와 같은 가중(업종 매출)
   const e = DG.grp?.[reg]?.[g]?.[ri]?.[ti];
   if (e == null) return { rate: null, change: null, base: 0, parts: [] };
-  const daily = mean(D.region_daily[reg][`${g}|${ALL}`]);
-  let parts = [];
-  if (g === ALL) {
-    const tot = D.region_daily[reg][`${ALL}|${ALL}`].reduce((s, x) => s + x, 0);
-    parts = D.groups.map((x) => ({ b: x.id, v: ((DG.grp?.[reg]?.[x.id]?.[ri]?.[ti] ?? 0) * D.region_daily[reg][`${x.id}|${ALL}`].reduce((s, y) => s + y, 0)) / tot }));
-  }
-  return { rate: e, change: (daily * e) / 100, base: daily, parts };
+  if (g !== ALL) { const daily = mean(D.region_daily[reg][`${g}|${ALL}`]); return { rate: e, change: (daily * e) / 100, base: daily, parts: [] }; }
+  // 지역 전체: 효과가 있는 묶음만 더한다 (효과가 없는 묶음의 매출에는 효과를 곱하지 않는다)
+  const sales = (id) => D.region_daily[reg][`${id}|${ALL}`].reduce((s, y) => s + y, 0);
+  const having = D.groups.filter((x) => DG.grp?.[reg]?.[x.id]?.[ri]?.[ti] != null);
+  const tot = having.reduce((s, x) => s + sales(x.id), 0), daily = tot / N;
+  const parts = having.map((x) => ({ b: x.id, v: (DG.grp[reg][x.id][ri][ti] * sales(x.id)) / tot }));
+  return { rate: e, change: (daily * e) / 100, base: daily, parts, covered: tot / sales(ALL) };
 }
 function presetUnits(L, reg, sc) {
-  const V = {};
-  L.vulnerability.forEach((r) => { if (r.region === reg && r.event === sc) V[r.market_id] = r; });
   const out = {};
   L.amounts.forEach((r) => {
     if (r.region !== reg || r.event !== sc) return;
     out[r.market_id] = { rate: r.rate, lo: r.lo, hi: r.hi, grade: r.grade, change: r.change_day / 1e4, clo: r.change_day_lo / 1e4,
-      chi: r.change_day_hi / 1e4, est: r.est_daily / 1e4, crash: V[r.market_id] ? V[r.market_id].crash_diff_pp : null, nd: r.n_event_days };
+      chi: r.change_day_hi / 1e4, est: r.est_daily / 1e4, nd: r.n_event_days };
   });
   return out;
 }
@@ -206,9 +210,9 @@ function renderScen(el) {
   el.innerHTML = `<div class="row seg"><span class="lab">방식</span>${segBtn("mode", "preset", "프리셋")}${segBtn("mode", "direct", "직접 조정")}</div>` +
     (state.mode === "preset"
       ? `<div class="row seg"><span class="lab">시나리오</span>${D.meta.preset_order.map((s) => segBtn("sc", s, EVK[s])).join("")}</div>${recordRow()}
-         <div class="hint">프리셋은 관측된 이상기상일의 모형 결과입니다. 95% 구간·등급·급감 확률 증가를 함께 보여 줍니다. 2026년 기록은 직접 조정 값입니다.</div>`
+         <div class="hint">프리셋은 관측된 이상기상일의 모형 결과입니다. ${PRESET_ONLY}을 함께 보여 줍니다${HAS_CI ? "" : "(" + MODEL_KR + "은 95% 구간을 내지 않습니다)"}. 2026년 기록은 직접 조정 값입니다.</div>`
       : `${recordRow()}
-         ${rec ? `<div class="rec-note">${rec.label}: 직접 조정 값이라 95% 구간·등급·급감 확률 증가가 없습니다 (출처는 탭 5).</div>` : ""}
+         ${rec ? `<div class="rec-note">${rec.label}: 직접 조정 값이라 ${PRESET_ONLY}이 없습니다 (출처는 탭 5).</div>` : ""}
          <div class="row"><span class="lab">기온</span><div class="temp-box">
            <div class="slider-wrap"><input type="range" min="0" max="${NG - 1}" step="1" value="${idx}" style="background:${track}">
              <div class="ticks">${ticks.map(([t, lab]) => `<span style="left:${gridPos(t) * 100}%">${lab}</span>`).join("")}</div></div>
@@ -217,7 +221,7 @@ function renderScen(el) {
          <div class="row seg"><span class="lab">1시간 강수</span>${DG.rain_grid.map((mm) => segBtn("rain", mm, mm === 0 ? "0" : `${mm}`)).join("")}<span class="hint">mm/h</span></div>
          <div class="flags">${directFlags(reg).map((f) => `<span class="out-range">${f}</span>`).join(" ")}</div>
          <div class="hint">강수는 ${rainLabel(state.rain)}로 계산합니다(${DG.rules.rain_to_terms.rain}mm 이상 = 강수일, ${DG.rules.rain_to_terms.rain_strong}mm 이상 = 강수일 + 강한 비).
-           점추정만 보여 줍니다. 95% 구간·등급·급감 확률 증가는 프리셋에서만 제공합니다. 초록 = 2025년 관측 범위.</div>
+           점추정만 보여 줍니다. ${PRESET_ONLY}은 프리셋에서만 제공합니다. 초록 = 2025년 관측 범위.</div>
          <div class="hint warn-line">프리셋과 계산 방식이 조금 달라 값이 약간 다를 수 있음 (프리셋 폭염 = 폭염일마다 기온 효과의 평균, 직접 조정 = 한 기온의 효과)</div>`);
   el.querySelectorAll("button[data-k]").forEach((b) => (b.onclick = () => {
     const k = b.dataset.k;
@@ -454,14 +458,15 @@ function update1() {
   const list = ranked(vals, by).slice(0, 15);
   $("rank1Title").textContent = (by === "rate" ? "감소율이 큰 순" : by === "amount" ? "하루 감소 금액이 큰 순" : "두 순위(감소율·금액)의 평균이 앞선 순") + ` (${unitKr} 상위 15)`;
   $("rank1").innerHTML = list.map((v) => `<div class="row ${v.id === state.sel1 ? "sel" : ""}" data-id="${v.id}"><span>${unitName(v.id)}</span>
-    <span class="v">${fmtPct(v.rate)}${preset ? ` <small>(${fmtRange(v.lo, v.hi)})</small>` : ""} · ${fmtWon(v.change)}${preset && !mu.up ? ` · ${v.grade}등급` : ""}</span></div>`).join("")
+    <span class="v">${fmtPct(v.rate)}${preset && HAS_CI ? ` <small>(${fmtRange(v.lo, v.hi)})</small>` : ""} · ${fmtWon(v.change)}${preset && !mu.up ? ` · ${v.grade}등급` : ""}</span></div>`).join("")
     || `<div class="hint">추정할 수 있는 단위가 없습니다.</div>`;
   $("rank1").querySelectorAll(".row").forEach((el) => (el.onclick = () => { state.sel1 = el.dataset.id; update1(); setHash(); }));
-  $("foot1").innerHTML = `${unitKr} 변화율(%) = Σ(업종 묶음 추정 매출 비중 × 연령 비중 × 묶음·연령별 효과). 효과는 ${preset ? "관측된 이상기상일의 M3 효과" :
-    "exp(f(기온) − f(기준 기온) + 강수 항) − 1 (업종 × 연령 칸, 프리셋과 같은 기준 기온·가중)"}이고, 하루 변화 금액 = 7~12월 하루 평균 추정 매출 × 변화율입니다.
-    ${unitKr} 사이 차이는 업종·연령 구성 차이에서 나오고, ${unitKr} 안에서 관측한 변화가 아닙니다. 금액은 신한카드 결제 기준이고 배분할 수 있는 매출 기준입니다(짝이 되는 점포가 없는 7개 업종 제외).
+  $("foot1").innerHTML = `${unitKr} 변화율(%) = Σ(업종 묶음 추정 매출 비중 × 연령 비중 × 묶음·연령별 효과). 효과는 ${preset ? `관측된 이상기상일에서 낸 ${MODEL_KR}의 효과` :
+    `${MODEL_KR}에 그 기온과 강수 단계의 강수량을 넣은 예측 ÷ 기준 조건(기준 기온, 강수 없음)의 예측 − 1 (지역 × 공통 업종 칸, 프리셋과 같은 기준 기온·가중)`}이고, 하루 변화 금액 = 7~12월 하루 평균 추정 매출 × 변화율입니다.
+    ${unitKr} 사이 차이는 업종 구성 차이에서 나오고(팀 모형의 효과는 연령대마다 같습니다), ${unitKr} 안에서 관측한 변화가 아닙니다. 팀 모형의 공통 업종 17개에 없는 업종 묶음은 효과가 없어 변화율 계산에서 뺍니다. 금액은 신한카드 결제 기준이고 배분할 수 있는 매출 기준입니다(짝이 되는 점포가 없는 7개 업종 제외).
     ${state.unit === "dong" ? "행정동 값은 상권 결과를 합친 값이 아니라 행정동 안 모든 생활밀착 점포로 따로 배분한 값입니다." : ""}
-    ${preset ? "하루 변화 금액 범위 = 감소율 95% 구간 × 점포당 매출 변동 폭(강남 행정동 비교)." : ""}`;
+    ${preset ? (HAS_CI ? "하루 변화 금액 범위 = 감소율 95% 구간 × 점포당 매출 변동 폭(강남 행정동 비교)."
+      : "하루 변화 금액 범위 = 점포당 매출 변동 폭(강남 행정동 비교)만 반영합니다. 팀 모형은 감소율의 95% 구간을 내지 않아 감소율의 불확실성은 범위에 들어 있지 않습니다.") : ""}`;
 }
 function composition(L, id) {
   const comp = L.market_comp[id] || {};
@@ -484,16 +489,16 @@ function detail1(vals, up) {
     if (preset) {
       const b = D.region_box[reg][state.sc];
       badge.textContent = "지역: 실제 매출 × 추정 효과"; badge.className = "badge";
-      $("detail1").innerHTML = `<div class="big">${EVK[state.sc]} 하루 매출 변화 <b>약 ${fmtWon(b.change_day_manwon)}</b> (${fmtPct(b.effect)}, 95% 구간 ${fmtRange(b.lo, b.hi)})<br>
-        <small>지역 하루 평균 매출 ${fmtWon(b.daily_manwon, false)} 기준 · 관측 기간 ${EVK[state.sc]} ${b.n_event_days}일</small></div>
+      $("detail1").innerHTML = `<div class="big">${EVK[state.sc]} 하루 매출 변화 <b>약 ${fmtWon(b.change_day_manwon)}</b> (${fmtPct(b.effect)}${HAS_CI ? `, 95% 구간 ${fmtRange(b.lo, b.hi)}` : ""})<br>
+        <small>효과가 있는 업종 묶음의 하루 평균 매출 ${fmtWon(b.daily_manwon, false)} 기준 (${reg} 분석 업종 매출의 ${b.covered_share_pct}%) · 관측 기간 ${EVK[state.sc]} ${b.n_event_days}일</small></div>
         <div class="foot">지도나 순위표에서 단위를 고르면 단위 추정으로 바뀝니다.</div>`;
     } else {
       const r = directRegion(reg);
       badge.textContent = "지역 · 점추정"; badge.className = "badge";
       $("detail1").innerHTML = `<div class="big">${tempLabel(reg)} · ${rainLabel(state.rain)}: 매출 변화 <b>${fmtPct(r.rate)}</b>, 하루 <b>${fmtWon(r.change)}</b><br>
-        <small>지역 하루 평균 매출 ${fmtWon(r.base, false)} 기준 (분석 업종 전체)</small></div>${dflags}
+        <small>효과가 있는 업종 묶음의 하루 평균 매출 ${fmtWon(r.base, false)} 기준${r.covered ? ` (${reg} 분석 업종 매출의 ${(r.covered * 100).toFixed(1)}%)` : ""}</small></div>${dflags}
         <h4>업종 묶음별 기여 (%p, 크기 순 6)</h4>` + partBars(r.parts) +
-        `<div class="foot">95% 구간·등급·급감 확률 증가는 프리셋에서만 제공합니다.</div>`;
+        `<div class="foot">${PRESET_ONLY}은 프리셋에서만 제공합니다.</div>`;
     }
     return;
   }
@@ -504,14 +509,13 @@ function detail1(vals, up) {
   if (v.rate == null) { $("detail1").innerHTML = `<div class="hint">추정 불가: 이 단위의 업종 묶음에 효과가 없습니다.</div>` + composition(L, id); return; }
   if (preset) {
     const con = L.contrib.filter((x) => x.market_id === id && x.event === state.sc).map((x) => ({ b: x.bundle, v: x.contrib }));
-    const crash = v.crash == null ? "이 시나리오는 분류 모델 결과가 없습니다 (폭염일·강수일만)" : sgn(v.crash) + Math.abs(v.crash).toFixed(1) + "%p";
-    $("detail1").innerHTML = `<div class="big">${EVK[state.sc]} 매출 변화율 <b>${fmtPct(v.rate)}</b> (95% 구간 ${fmtRange(v.lo, v.hi)})` +
+    $("detail1").innerHTML = `<div class="big">${EVK[state.sc]} 매출 변화율 <b>${fmtPct(v.rate)}</b>${HAS_CI ? ` (95% 구간 ${fmtRange(v.lo, v.hi)})` : ""}` +
       (up ? "" : ` · <b>${v.grade}등급</b>/${D.meta.grades}`) + `<br>하루 변화 약 <b>${fmtWon(v.change)}</b> (범위 ${fmtWonRange(v.clo, v.chi)})<br>
-      <small>${reg} ${state.unit === "dong" ? "행정동" : "상권"} 중앙값 ${fmtPct(med)} · 급감 확률 증가(분류 모델, 보완 라벨): ${crash}</small></div>
+      <small>${reg} ${state.unit === "dong" ? "행정동" : "상권"} 중앙값 ${fmtPct(med)}</small></div>
       <h4>업종 묶음별 기여 (%p, 크기 순 6)</h4>` + partBars(con) + composition(L, id);
   } else {
     $("detail1").innerHTML = `<div class="big">${tempLabel(reg)} · ${rainLabel(state.rain)}: 매출 변화율 <b>${fmtPct(v.rate)}</b>, 하루 <b>${fmtWon(v.change)}</b><br>
-      <small>7~12월 하루 평균 추정 매출 ${fmtWon(v.base, false)} · ${reg} 중앙값 ${fmtPct(med)} · 95% 구간·등급·급감 확률 증가는 프리셋에서만 제공</small></div>${dflags}
+      <small>7~12월 하루 평균 추정 매출 ${fmtWon(v.base, false)} · ${reg} 중앙값 ${fmtPct(med)} · ${PRESET_ONLY}은 프리셋에서만 제공</small></div>${dflags}
       <h4>업종 묶음별 기여 (%p, 크기 순 6, 지금 조작 값으로 다시 계산)</h4>` + partBars(v.parts) + composition(L, id);
   }
 }
@@ -589,13 +593,14 @@ function preset2Row(sc) {
   }
   if (g === ALL) {
     const b = D.region_box[reg][sc];
-    return { rate: b.effect, lo: b.lo, hi: b.hi, chg: b.change_day_manwon, clo: Math.min(b.change_day_lo_manwon, b.change_day_hi_manwon),
-      chi: Math.max(b.change_day_lo_manwon, b.change_day_hi_manwon) };
+    const noCi = b.lo == null || b.hi == null;   // 구간이 없으면 범위도 없다 (null을 숫자로 계산하면 0이 되므로 따로 둔다)
+    return { rate: b.effect, lo: b.lo, hi: b.hi, chg: b.change_day_manwon, clo: noCi ? null : Math.min(b.change_day_lo_manwon, b.change_day_hi_manwon),
+      chi: noCi ? null : Math.max(b.change_day_lo_manwon, b.change_day_hi_manwon) };
   }
   const f = D.filter_effects.find((r) => r.region === reg && r.group === g && r.age === ALL && r.event === sc);
   if (!f) return null;
   const daily = mean(D.region_daily[reg][`${g}|${ALL}`]);
-  return { rate: f.effect, lo: f.lo, hi: f.hi, chg: (daily * f.effect) / 100, clo: (daily * f.lo) / 100, chi: (daily * f.hi) / 100 };
+  return { rate: f.effect, lo: f.lo, hi: f.hi, chg: (daily * f.effect) / 100, clo: f.lo == null ? null : (daily * f.lo) / 100, chi: f.hi == null ? null : (daily * f.hi) / 100 };
 }
 function direct2Value(ti = tIdx(), ri = rIdx()) {   // 탭 2의 고른 상권·묶음에 대한 직접 조정 값
   const reg = state.region, m = state.m2, g = state.g2;
@@ -608,9 +613,9 @@ function direct2Value(ti = tIdx(), ri = rIdx()) {   // 탭 2의 고른 상권·�
 function direct2() {
   const reg = state.region, r = direct2Value();
   const fl = directFlags(reg).map((f) => `<div class="out-range">${f}</div>`).join("");
-  if (!r || r.rate == null) return `<div class="hint">추정 불가: 이 업종 묶음은 빈 날이 많아 M3 효과가 없습니다(결측 그대로 둠).</div>`;
+  if (!r || r.rate == null) return `<div class="hint">추정 불가: 이 업종 묶음은 ${NO_EFFECT}(비워 둠).</div>`;
   return `${tempLabel(reg)} · ${rainLabel(state.rain)}: 매출 변화율 <b>${fmtPct(r.rate)}</b>, 하루 변화 <b>${fmtWon(r.change)}</b>
-    <br><small>${state.m2 ? "7~12월 하루 평균 추정 매출" : "지역 하루 평균 매출"} ${fmtWon(r.base, false)} 기준</small>${fl}`;
+    <br><small>${state.m2 ? "7~12월 하루 평균 추정 매출" : state.g2 === ALL ? "효과가 있는 업종 묶음의 하루 평균 매출" : "지역 하루 평균 매출"} ${fmtWon(r.base, false)} 기준</small>${fl}`;
 }
 function cards2() {
   const reg = state.region, m = state.m2, g = state.g2;
@@ -653,10 +658,11 @@ function update2() {
   });
   $("preset2").innerHTML = table(rows, [
     { k: "sc", label: "시나리오" },
-    { k: "r", label: "변화율 (95% 구간)", num: true, f: (r, row) => (r ? `${fmtPct(r.rate)} <small>(${row.ci ? fmtRange(r.lo, r.hi) : "구간 없음"})</small>` : `<span class="na">추정 불가</span>`) },
-    { k: "r", label: "하루 변화 (범위)", num: true, f: (r, row) => (r ? `${fmtWon(r.chg)} <small>(${row.ci ? fmtWonRange(r.clo, r.chi) : "직접 조정 값"})</small>` : "–") }]) +
-    `<div class="foot">${m ? "상권 값은 지역 매출과 효과를 상권의 업종·연령 구성으로 나눈 추정입니다. 범위 = 95% 구간 × 점포당 매출 변동 폭." : "지역 값: 하루 평균 실제 매출 × M3 효과. 범위 = 95% 구간."}
-      2026년 기록 두 줄은 직접 조정 값이라 95% 구간·등급·급감 확률 증가가 없습니다.</div>`;
+    { k: "r", label: HAS_CI ? "변화율 (95% 구간)" : "변화율", num: true, f: (r, row) => (r ? `${fmtPct(r.rate)}${HAS_CI ? ` <small>(${row.ci ? fmtRange(r.lo, r.hi) : "구간 없음"})</small>` : ""}` : `<span class="na">추정 불가</span>`) },
+    { k: "r", label: "하루 변화 (범위)", num: true, f: (r, row) => (r ? `${fmtWon(r.chg)} <small>(${!row.ci ? "직접 조정 값" : r.clo == null || r.chi == null ? "범위 없음" : fmtWonRange(r.clo, r.chi)})</small>` : "–") }]) +
+    `<div class="foot">${m ? `상권 값은 지역 매출과 효과를 상권의 업종·연령 구성으로 나눈 추정입니다. 범위 = ${HAS_CI ? "95% 구간 × " : ""}점포당 매출 변동 폭${HAS_CI ? "" : "(팀 모형은 95% 구간을 내지 않습니다)"}.`
+      : `지역 값: 효과가 있는 업종 묶음의 하루 평균 실제 매출 × ${MODEL_KR} 효과. ${HAS_CI ? "범위 = 95% 구간." : "팀 모형은 95% 구간을 내지 않아 범위가 없습니다."}`}
+      "추정 불가"로 나오는 업종 묶음은 ${NO_EFFECT}. 2026년 기록 두 줄은 직접 조정 값이라 ${PRESET_ONLY}이 없습니다.</div>`;
   $("direct2").innerHTML = direct2();
   const s = series1(reg, m, g, a);
   $("c2Title").textContent = `매출 추이: ${who} · ${a === ALL ? "전체 연령" : a}`;
@@ -716,7 +722,7 @@ function update3() {
   const tipRows = (t) => D.regions.map((reg) => {
     const arr = CV.band?.[reg]?.[g], i = grid.indexOf(t);
     if (!arr || i < 0 || arr[i][0] == null) return `${reg}: 추정 불가`;
-    return `${reg}: ${fmtPct((arr[i][0] - 1) * 100)} (${fmtRange((arr[i][1] - 1) * 100, (arr[i][2] - 1) * 100)})${t > CV.obs_max[reg] ? ` · ${fmtT(CV.obs_max[reg])}에서 멈춤` : ""}`;
+    return `${reg}: ${fmtPct((arr[i][0] - 1) * 100)}${arr[i][1] == null || arr[i][2] == null ? "" : ` (${fmtRange((arr[i][1] - 1) * 100, (arr[i][2] - 1) * 100)})`}${t > CV.obs_max[reg] ? ` · ${fmtT(CV.obs_max[reg])}에서 멈춤` : ""}`;
   }).join("<br>");
   charts.c3a.setOption({
     grid: { left: 48, right: 16, top: 30, bottom: 58 },
@@ -727,10 +733,11 @@ function update3() {
   }, true);
   const mid = D.meta.fields.find((f) => f.key === "curves").model_id;
   $("badge3").textContent = `model_id: ${mid}`;
-  $("note3a").innerHTML = (missing.length ? `<b>${missing.join("·")}: 추정 불가</b> (이 업종 묶음은 빈 날이 많아 M3를 맞추지 않았습니다). ` : "") +
-    `선 = exp(f(t) − f(기준 기온)) − 1, f = M3 일최고기온 곡선(지역 × 업종 묶음). 기준 기온 = 프리셋 폭염 효과의 기준(7~8월 폭염이 아닌 날 일최고기온의 중앙값:
-    ${D.regions.map((r) => `${r} ${fmtT(CV.base_temp[r])}`).join(", ")}). 점선 = 2025년 관측 최고기온(${D.regions.map((r) => `${r} ${fmtT(CV.obs_max[r])}`).join(", ")}) 위, 모형 곡선이 끝값에서 멈춘 구간.
-    띠 = 95% 구간: M3가 내는 공분산 그대로이며 자기상관(같은 날·이어진 날의 상관)을 반영하지 않아 실제보다 좁을 수 있습니다.`;
+  $("note3a").innerHTML = (missing.length ? `<b>${missing.join("·")}: 추정 불가</b> (이 업종 묶음은 ${NO_EFFECT}). ` : "") +
+    `선 = ${MODEL_KR}에 일최고기온 t를 넣은 예측 ÷ 기준 기온을 넣은 예측 − 1 (업종 묶음이 든 공통 업종의 값, "전체"는 효과가 있는 묶음을 지역 매출로 가중 평균).
+    다중선형회귀라 log 매출에서 직선이어서, 1℃의 효과가 어느 기온에서나 같습니다. 기준 기온 = 프리셋 폭염 효과의 기준(7~8월 폭염이 아닌 날 일최고기온의 중앙값:
+    ${D.regions.map((r) => `${r} ${fmtT(CV.base_temp[r])}`).join(", ")}). 점선 = 2025년 관측 최고기온(${D.regions.map((r) => `${r} ${fmtT(CV.obs_max[r])}`).join(", ")}) 위, 모형 값이 끝값에서 멈춘 구간.
+    ${HAS_CI ? "띠 = 95% 구간." : "팀 모형은 95% 구간을 내지 않아 띠가 없습니다. 이 선의 불확실성은 화면에서 알 수 없습니다."}`;
   const items = [];
   D.regions.forEach((reg, ri) => {
     const s = CV.summ?.[reg]?.[g];
@@ -739,7 +746,7 @@ function update3() {
   });
   charts.c3b.setOption({
     grid: { left: 44, right: 10, top: 16, bottom: 52 },
-    tooltip: { trigger: "item", formatter: (p) => { const x = items[p.dataIndex]; return `${x.name.replace("\n", " ")}<br>${x.v == null ? "추정 불가" : `${fmtPct(x.v)} (95% 구간 ${fmtRange(x.lo, x.hi)})`}`; } },
+    tooltip: { trigger: "item", formatter: (p) => { const x = items[p.dataIndex]; return `${x.name.replace("\n", " ")}<br>${x.v == null ? "추정 불가" : `${fmtPct(x.v)}${x.lo == null || x.hi == null ? "" : ` (95% 구간 ${fmtRange(x.lo, x.hi)})`}`}`; } },
     xAxis: { type: "category", data: items.map((x) => x.name), axisLabel: { interval: 0, fontSize: 10 } }, yAxis: { type: "value", name: "%", nameGap: 6 },
     series: [{ type: "bar", data: items.map((x) => ({ value: x.v, itemStyle: { color: x.col, opacity: 0.75 } })), barWidth: "55%" },
       { type: "custom", z: 10, silent: true, data: items.map((x, i) => [i, x.lo, x.hi]),
@@ -751,20 +758,21 @@ function update3() {
             { type: "line", shape: { x1: a[0] - w, y1: a[1], x2: a[0] + w, y2: a[1] }, style: st }, { type: "line", shape: { x1: b[0] - w, y1: b[1], x2: b[0] + w, y2: b[1] }, style: st }] };
         }, encode: { x: 0, y: [1, 2] } }],
   }, true);
-  $("note3b").innerHTML = `강수일 = 일강수량 10mm 이상, 강한 비 = 1시간 15mm 이상인 시각이 있는 날(강수일에 더해지는 몫). M3의 강수 항은 이벤트(0/1)형이라
-    시간당 15mm 이상 비의 세기를 구분하지 못합니다. 막대의 선 = 95% 구간(자기상관 반영 안 함).`;
+  $("note3b").innerHTML = `강수일 = 일강수량 10mm 이상, 강한 비 = 1시간 15mm 이상인 시각이 있는 날(강수일에 더해지는 몫). 팀 모형의 강수 입력은 log(1 + 일강수량) 하나입니다.
+    막대 = 그 날들에 실제로 온 일강수량을 넣은 예측 ÷ 0mm를 넣은 예측 − 1이고, "강한 비 추가"는 강한 비가 온 날에 일강수량이 더 많았던 만큼입니다(1시간 강도 자체의 효과가 아님).
+    ${HAS_CI ? "막대의 선 = 95% 구간." : "팀 모형은 95% 구간을 내지 않습니다."}`;
   const reg = state.region, rl = D.region_lines[reg];
-  $("c3cTitle").textContent = `${reg}: 184일 실제 매출과 M3 적합값 (분석 업종 전체, 날짜를 누르면 날짜로 보기)`;
+  $("c3cTitle").textContent = `${reg}: 184일 실제 매출과 팀 모형 적합값 (분석 업종 전체, 날짜를 누르면 날짜로 보기)`;
   charts.c3c.setOption({
-    grid: { left: 52, right: 12, top: 26, bottom: 28 }, legend: { top: 0, data: ["실제", "M3 적합값"] },
+    grid: { left: 52, right: 12, top: 26, bottom: 28 }, legend: { top: 0, data: ["실제", "팀 모형 적합값"] },
     tooltip: { trigger: "axis", valueFormatter: (v) => (v == null ? "–" : v.toFixed(1) + "억 원") },
     xAxis: { type: "time" }, yAxis: { type: "value", name: "억 원", nameGap: 8, scale: true },
     series: [{ type: "line", name: "실제", showSymbol: false, lineStyle: { width: 1.3, color: "#1f2933" }, itemStyle: { color: "#1f2933" },
       data: rl.amount.map((v, i) => [D.days[i], v / 1e4]), markArea: { silent: true, data: bands(reg, ["rain", "heat"]) } },
-    { type: "line", name: "M3 적합값", showSymbol: false, lineStyle: { width: 1.3, color: "#d07a1a" }, itemStyle: { color: "#d07a1a" }, data: rl.fit.map((v, i) => [D.days[i], v / 1e4]) }],
+    { type: "line", name: "팀 모형 적합값", showSymbol: false, lineStyle: { width: 1.3, color: "#d07a1a" }, itemStyle: { color: "#d07a1a" }, data: rl.fit.map((v, i) => [D.days[i], v / 1e4]) }],
   }, true);
-  $("note3c").innerHTML = `적합값 = 지역 × 업종 칸마다 M3를 184일 전체로 맞춘 값(Duan 보정)의 합입니다. 빈 날이 많아 모형에서 뺀 칸은 실제 매출을 그대로 더했습니다(13 노트북).
-    학습에 쓴 날의 적합값이라 예측 성능을 뜻하지 않습니다. 옆 표는 M3의 성능이 아니라, 같은 카드 자료를 공통 업종으로 모아 다섯 모델의 예측 성능을 비교한 것입니다. 그래프에서 날짜를 누르면 탭 4 "날짜로 보기"가 그 날짜로 열립니다.`;
+  $("note3c").innerHTML = `적합값 = 지역 × 공통 업종 17개 칸마다 ${MODEL_KR}을 184일 전체로 맞춘 값의 합입니다(log 예측을 그대로 금액으로 바꿈). 공통 업종 밖 업종은 실제 매출을 그대로 더했습니다(12 노트북).
+    학습에 쓴 날의 적합값이라 예측 성능을 뜻하지 않습니다. 옆 표는 같은 공통 업종 자료로 다섯 모델의 예측 성능을 교차검증으로 비교한 것이고, 이 화면의 효과를 낸 팀 모형은 그 가운데 다중선형회귀와 같은 꼴입니다. 그래프에서 날짜를 누르면 탭 4 "날짜로 보기"가 그 날짜로 열립니다.`;
   // 예측 성능 표 (09 노트북의 팀 모델링): 모델마다 한 줄, 자료(강남·춘천, 경기)마다 WAPE와 log-MAE
   const MM = D.modeling_meta;
   const scoreRows = modelScoreRows();
@@ -773,7 +781,7 @@ function update3() {
     ...MM.datasets.map((d) => ({ k: `wape|${d}`, label: `${d} WAPE(%)`, num: true, f: fmtNum(1) })),
     ...MM.datasets.map((d) => ({ k: `log_mae|${d}`, label: `${d} log-MAE`, num: true, f: fmtNum(3) }))]) +
     `<div class="foot">날짜 단위 ${MM.n_folds}겹 교차검증(09 노트북): 관측 기간 안의 날을 맞히는 보간 성능입니다. WAPE = Σ|실제 − 예측| ÷ Σ실제(총매출을 몇 % 틀리나), log-MAE = 평균 |log 실제 − log 예측|.
-    ${MM.datasets.join("과 ")}의 공통 업종으로 따로 학습했습니다. 이 화면의 효과를 낸 M3와는 다른 모델, 다른 업종 범위입니다. HGAM은 팀원이 R로 돌린 값입니다.
+    ${MM.datasets.join("과 ")}의 공통 업종으로 따로 학습했습니다. 이 화면의 효과를 낸 팀 모형은 이 가운데 다중선형회귀와 같은 꼴입니다(입력에 추석 전날·당일·다음 날 표시를 더하고 184일 전체로 맞춤). HGAM은 팀원이 R로 돌린 값입니다.
     ${MM.holdout_dataset} ${MM.holdout_test_years.join("·")}년을 떼어 두고 맞히면 WAPE가 ${Math.min(...holdoutWape).toFixed(1)}~${Math.max(...holdoutWape).toFixed(1)}%로 나빠집니다(탭 5의 6절).</div>`;
 }
 
@@ -953,7 +961,7 @@ function update4() {
   drawUnits(maps.m4b, L, reg, state.unit4, state.view3d4, props(bot));
   const lab = state.view3d4 ? " · 높이 = 평상시 대비 하루 변화 금액의 크기" : "";
   legend($("legend4a"), sc.M, `${reg} ${unitKr} 그날 매출 ÷ 평상시 − 1 (실제 기반 배분)${lab}`);
-  legend($("legend4b"), sc.M, `${reg} ${unitKr} 시나리오 매출 ÷ 평상시 − 1 (M3 비율 적용)${lab}`);
+  legend($("legend4b"), sc.M, `${reg} ${unitKr} 시나리오 매출 ÷ 평상시 − 1 (팀 모형 비율 적용)${lab}`);
   const nm = dvNormals(reg)[dvKey(reg, d)];
   $("dvNormalNote").textContent = `평상시 = ${+D.days[d].slice(5, 7)}월 ${D.weather[reg].is_offday[d] ? "쉬는 날" : "평일"} 중 폭염일·강수일이 아닌 ${nm.n}일의 평균`;
   // 비교 상자 (그날 실제 날씨 대비)
@@ -972,19 +980,18 @@ function update4() {
       [{ k: "k", label: "" }, { k: "t", label: "일최고기온" }, { k: "r", label: "강수" }, { k: "m", label: `${reg} 하루 매출`, num: true }])}
     <div class="big">변화율 <b>${fmtPct(regAct > 0 ? (chg / regAct) * 100 : null, 2)}</b>, 변화 금액 <b>${fmtWon(chg)}</b></div>
     ${flags.map((f) => `<div class="out-range">${f}</div>`).join("")}
-    ${missing.length ? `<div class="hint">곡선이 없어 그대로 둔 업종 묶음: ${missing.join(", ")}</div>` : ""}
+    ${missing.length ? `<div class="hint">팀 모형 효과가 없어 그대로 둔 업종 묶음: ${missing.join(", ")}</div>` : ""}
     <h4>그날 시나리오에서 감소가 큰 ${unitKr} 5개 (그날 실제 대비)</h4>
     ${drops.map((x) => `<div class="row"><span>${unitName(x.id)}</span><span class="v">${fmtPct(x.r, 2)} · ${fmtWon(x.a)}</span></div>`).join("") || `<div class="hint">그날 실제보다 줄어드는 ${unitKr}이 없습니다.</div>`}
-    <div class="foot">비율 = exp(f(시나리오 기온) − f(실제 기온)) × (시나리오 강수 항 ÷ 실제 강수 항), 업종 묶음 × 지역마다 M3 곡선으로 계산합니다. 기온 +0, 강수 "그날 그대로"면 아래 지도는 위 지도와 같습니다.</div>`;
+    <div class="foot">비율 = (시나리오 기온의 값 ÷ 실제 기온의 값) × (시나리오 강수 단계의 값 ÷ 실제 강수 단계의 값), 지역 × 업종 묶음마다 ${MODEL_KR}의 값으로 계산합니다. 기온 +0, 강수 "그날 그대로"면 아래 지도는 위 지도와 같습니다.</div>`;
 }
 
 // ------------------------------------------------------------------ 탭 5. 방법과 한계
 function init5() {
   const T = D.tests;
-  const adopted = T.filter((r) => r["판정"] === "채택").length;
-  const MM = D.modeling_meta;                               // 팀 모델링(09·11 노트북)의 설정값: 겹 수, 목표 WAPE, 떼어 둔 해
+  const testRows = (source) => T.filter((r) => r["자료"] === source).length;   // 가설 검정 표의 줄 수 (대회, 경기)
+  const MM = D.modeling_meta;                               // 팀 모델링(09·10 노트북)의 설정값: 겹 수, 목표 WAPE, 떼어 둔 해
   const trainYears = MM.holdout_train_years, testYears = MM.holdout_test_years;
-  const cls = D.classification.filter((r) => r.days === "전체 날");
   const band = D.meta.per_store_band, M = D.meta, R = DG.rules;
   const mainSet = D.market_sets[D.default_set];
   const pctTxt = (o) => D.regions.map((r) => `${r} ${o[r]}%`).join(", ");
@@ -1005,57 +1012,64 @@ function init5() {
     { a: "강수일", b: "일강수량 10mm 이상 (그날 0~23시 시간 강수의 합)" },
     { a: "강한 비", b: "1시간 강수량 15mm 이상인 시각이 있는 날 (기상청 예보용어). 강수일에 더하는 추가 항" },
     { a: "고습도일", b: "일평균 상대습도 80% 이상 (보조)" },
-    { a: "한파", b: "일최저기온 −5℃ 이하. 통제 변수로만 씀" },
+    { a: "한파", b: "일최저기온 −5℃ 이하. 0/1 항 그대로 둔 가설 검정의 통제 변수로만 씀" },
   ], [{ k: "a", label: "이상기상" }, { k: "b", label: "정의" }])}
   <h2>3. 모형</h2>
   <ul>
-    <li><b>M3 (주 모형, GAM)</b>: log(매출) = 달력(요일·월·공휴일·추석·월말) + f(일최고기온) + 강수일 + 강한 비 + 고습도 + 한파. f는 3차 B-스플라인(자유도 6), 벌점은 GCV로 고름. 폭염 0/1 항은 없습니다.</li>
-    <li><b>프리셋 폭염 효과의 계산 방식</b>: 칸마다 exp(폭염일 평균[f(그날 일최고기온) − f(T<sub>기준</sub>)]) − 1 입니다. 즉 한 기온의 효과가 아니라 <b>폭염일 여러 날 기온의 효과를 log 단위로 평균</b>한 값입니다.
-      T<sub>기준</sub> = 7~8월 폭염이 아닌 날 일최고기온의 중앙값 (강남 ${fmtT(M.t_ref["강남"])}, 춘천 ${fmtT(M.t_ref["춘천"])}). 강수일·강한 비 프리셋은 칸의 계수 그대로입니다.</li>
+    <li><b>효과를 내는 모형: 팀 모형 (칸별 다중선형회귀)</b>: 지역 × 공통 업종 17개 칸마다 log(1 + 매출) = 달력(요일·월·공휴일·추석 연휴·추석 전날·당일·다음 날·월말) + 추세 + 기온 계수 × 일최고기온 + 강수 계수 × log(1 + 일강수량).
+      강남·춘천 184일 전체로 맞춥니다(08 노트북의 시나리오 효과와 같은 모델). 날씨 입력이 연속값이라 폭염·강수 0/1 항이 없습니다.
+      <b>연령대, 95% 구간, 고습도 항이 없어 화면에서 그 값은 비워 둡니다</b>(모든 연령대에 같은 효과, 구간 없음). 2026-10-13 전에는 M3(기온 곡선 GAM)로 효과를 냈고, 그 모형은 뺐습니다.</li>
+    <li><b>프리셋 효과의 계산 방식</b>: 날씨 값만 바꿔 두 번 예측한 차이입니다. 폭염일 = exp(폭염일 평균[예측(그날 일최고기온) − 예측(T<sub>기준</sub>)]) − 1, 강수일 = exp(강수일 평균[예측(그날 일강수량) − 예측(0mm)]) − 1,
+      강한 비 추가 = 강한 비가 함께 온 강수일의 같은 값에서 강수일 값을 뺀 몫입니다. 즉 한 기온·한 강수량의 효과가 아니라 <b>이상기상일 여러 날의 효과를 log 단위로 평균</b>한 값입니다.
+      T<sub>기준</sub> = 7~8월 폭염이 아닌 날 일최고기온의 중앙값 (강남 ${fmtT(M.t_ref["강남"])}, 춘천 ${fmtT(M.t_ref["춘천"])}).
+      업종 묶음은 그 묶음이 든 공통 업종(KSIC 소분류가 같은 것)의 값을 씁니다. 공통 업종에 없는 묶음 6개와 상권 추정 제외 업종은 효과가 없습니다("추정 불가").</li>
     <li><b>예측 성능을 비교한 모델</b> (5·6절): 기준(칸 × 요일 평균), 다중선형회귀(칸별), HGAM, XGBoost, LightGBM. 입력은 지역·업종·요일·월·공휴일·추석 연휴·월말·추세(경기는 연도도)와 일최고기온·log(1 + 일강수량)입니다.
-      ${MM.datasets.join("과 ")}의 공통 업종으로 따로 학습합니다. 화면의 효과(탭 1~4)는 이 모델들이 아니라 M3에서 나옵니다.</li>
-    <li>가설 검정 모형 P: 칸을 합치고 칸 효과와 업종별 달력 효과를 둔 회귀. p값은 주 단위 wild 클러스터 부트스트랩(999회).</li>
-    <li>분류 모델 M4: 급감일(평소 예상 매출보다 크게 낮은 날) 로지스틱 회귀. 화면의 "급감 확률 증가"는 보완 라벨 기준입니다.</li>
+      ${MM.datasets.join("과 ")}의 공통 업종으로 따로 학습합니다. 화면의 효과(탭 1~4)는 이 가운데 다중선형회귀와 같은 꼴의 팀 모형에서 나옵니다(입력에 추석 전날·당일·다음 날 표시를 더하고 184일 전체로 맞춤).</li>
+    <li>가설 검정 모형: log(매출) = 칸마다 기본값 + 업종마다 달력 + 일최고기온 + log(1 + 일강수량) + 가설 항. 칸을 합쳐 공통 계수 하나를 봅니다. 95% 구간과 p값은 주 단위 wild 클러스터 부트스트랩(999회)으로 구합니다.</li>
   </ul>
-  <h2>4. 가설 검정 (사전 등록 39개)</h2>
-  <p>채택 ${adopted}개 / 기각 ${T.filter((r) => r["판정"] === "기각").length}개 / 판단 불가 ${T.filter((r) => String(r["판정"]).startsWith("판단 불가")).length}개. 채택 규칙: 39개 전체 BH 보정 q &lt; 0.10, 방향, 블록 교차검증 개선, 폭염 가설의 주 고정효과 점검을 모두 만족. "채택"은 결과를 보기 전에 정한 기준을 통과했다는 뜻이고 인과나 검증을 뜻하지 않습니다.</p>
+  <h2>4. 가설 검정: 효과 크기와 95% 구간</h2>
+  <p>가설마다 날씨가 바뀔 때 매출이 얼마나 달라지는지(효과)와 95% 구간을 봅니다. <b>채택·기각으로 가르지 않습니다.</b> 대회 자료는 184일뿐이라 "유의하다, 아니다"로 가르면 크기가 비슷한 효과도 우연에 따라 갈리기 때문입니다.
+    날씨는 팀 모델링과 같은 연속값(일최고기온, log(1 + 일강수량))으로 넣고, 효과는 기온 30℃ → 35℃, 하루 강수량 0mm → 10mm에서 읽습니다. 기온·강수 연속값으로 옮길 수 없는 가설 6개는 처음 정한 0/1 항 그대로 봅니다(읽는 기준 = 가설 항 1 단위).
+    p값은 여러 검정을 보정하지 않은 값이고, 구간이 0을 벗어났다고 "통계적으로 유의"라고 쓰지 않습니다. 가설은 결과를 보기 전에 preregistration.md에 적었습니다.
+    대회(강남·춘천) ${testRows("대회")}줄, 경기 8개 시 ${testRows("경기")}줄입니다(05·06 노트북). 세 자료를 나란히 놓은 표와 그림은 07 노트북에 있습니다.
+    업종마다 효과가 다른지 보는 검정(이질성)은 효과 대신 업종을 합친 공통 효과를 적습니다.</p>
   ${table(T, [
-    { k: "검정", label: "검정" }, { k: "지역", label: "지역" }, { k: "가설 항", label: "가설 항" }, { k: "방향(요구)", label: "방향" },
-    { k: "효과(%)", label: "효과", num: true, f: (v) => (v == null ? "–" : fmtPct(v)) }, { k: "p", label: "p", num: true, f: (v) => (v == null ? "–" : v.toFixed(3)) },
-    { k: "q (BH)", label: "q", num: true, f: (v) => (v == null ? "–" : v.toFixed(3)) }, { k: "판정", label: "판정" }])}
-  <h2>5. 예측 성능과 분류</h2>
+    { k: "자료", label: "자료" }, { k: "검정", label: "검정", f: (v, r) => (r["경기 검정"] ? `${r["경기 검정"]} (${v})` : v) }, { k: "지역", label: "지역" },
+    { k: "가설 항", label: "가설 항" }, { k: "읽는 기준", label: "읽는 기준" }, { k: "방향(요구)", label: "방향" },
+    { k: "효과(%)", label: "효과", num: true, f: (v, r) => (v != null ? fmtPct(v) : r["공통 효과(%)"] != null ? `업종 공통 ${fmtPct(r["공통 효과(%)"])}` : "–") },
+    { k: "효과 95% 하한(%)", label: "95% 구간", num: true, f: (v, r) => (v == null ? "–" : fmtRange(v, r["효과 95% 상한(%)"])) },
+    { k: "p", label: "p", num: true, f: (v) => (v == null ? "–" : v.toFixed(3)) }])}
+  <h2>5. 예측 성능</h2>
   <p>날씨와 달력 정보로 그날 매출을 맞히는 다섯 모델을 같은 입력, 같은 겹으로 비교했습니다(09 노트북). 날짜 단위 ${MM.n_folds}겹 교차검증이고, 관측 기간 안의 날을 맞히는 <b>보간</b> 성능입니다.
     WAPE = Σ|실제 − 예측| ÷ Σ실제(총매출을 몇 % 틀리나), log-MAE = 평균 |log 실제 − log 예측|이고 둘 다 작을수록 좋습니다. 이상기상일은 폭염일 또는 강수일입니다.
     자료는 ${MM.datasets.join("과 ")}의 공통 업종이고 따로 학습했습니다. 목표로 삼은 WAPE는 ${MM.wape_goal}% 미만입니다.</p>
   ${table(D.model_scores, [{ k: "data", label: "자료" }, { k: "model", label: "모델" }, { k: "wape", label: "WAPE(%)", num: true, f: fmtNum(1) },
     { k: "log_mae", label: "log-MAE", num: true, f: fmtNum(3) }, { k: "r2_log", label: "R²(log)", num: true, f: fmtNum(3) },
     { k: "wape_event", label: "이상기상일 WAPE(%)", num: true, f: fmtNum(1) }, { k: "source", label: "출처" }])}
-  <p>HGAM은 R의 mgcv 패키지로 맞춘 모델이라 팀원이 R로 돌린 값을 실었습니다. 이 표의 모델은 화면의 효과를 낸 M3와 다릅니다(3절).</p>
-  <p>분류 모델 M4(매출 급감일, 10 노트북)의 평균 정밀도:</p>
-  ${table(cls, [{ k: "label", label: "라벨", f: (v) => (v === "crash" ? "주 라벨 (예상의 90% 미만)" : "보완 라벨 (칸별 평상시 하위 10%, 사후 추가)") }, { k: "region", label: "지역" },
-    { k: "crash_rate", label: "급감일 비율", num: true, f: (v) => (v * 100).toFixed(1) + "%" }, { k: "ap_m4", label: "평균 정밀도: 날씨 포함", num: true, f: (v) => v.toFixed(3) },
-    { k: "ap_base", label: "날씨 없음", num: true, f: (v) => v.toFixed(3) }])}
+  <p>HGAM은 R의 mgcv 패키지로 맞춘 모델이라 팀원이 R로 돌린 값을 실었습니다. 화면의 효과를 낸 팀 모형은 이 표의 다중선형회귀와 같은 꼴입니다(3절).</p>
+  <p>매출이 크게 떨어지는 날을 가려내는 분류 모델은 두지 않았습니다(2026-10-13에 뺌).</p>
   <h2>6. 조건을 바꿔도 같은가: 날씨를 빼면, 다음 해를 맞히면</h2>
-  <p><b>날씨를 빼고 다시 학습하면</b> (11 노트북 1절): 날씨 기여(%p) = 날씨를 뺀 모델의 WAPE − 날씨를 넣은 모델의 WAPE. 양수면 날씨가 예측을 도운 것입니다.
+  <p><b>날씨를 빼고 다시 학습하면</b> (10 노트북 1절): 날씨 기여(%p) = 날씨를 뺀 모델의 WAPE − 날씨를 넣은 모델의 WAPE. 양수면 날씨가 예측을 도운 것입니다.
     날씨 기여가 작다는 것은 날씨가 매출에 영향이 없다는 뜻이 아닙니다. 날마다의 매출 대부분은 요일·월·추세가 설명하고, 날씨는 그 위의 작은 변동입니다.</p>
   ${table(D.weather_contribution, [{ k: "data", label: "자료" }, { k: "model", label: "모델" }, { k: "wape", label: "WAPE(%)", num: true, f: fmtNum(2) },
     { k: "wape_without", label: "날씨 뺀 WAPE(%)", num: true, f: fmtNum(2) }, { k: "contribution_pp", label: "날씨 기여(%p)", num: true, f: fmtSigned(2) },
     { k: "contribution_event_pp", label: "이상기상일 날씨 기여(%p)", num: true, f: fmtSigned(2) }, { k: "source", label: "출처" }])}
-  <p><b>다음 해를 맞히면</b> (11 노트북 2절): ${MM.holdout_dataset} ${trainYears[0]}~${trainYears[trainYears.length - 1]}년으로 학습하고 ${testYears.join("·")}년을 한 번만 예측했습니다. "보간"은 5절의 교차검증 값입니다.
+  <p><b>다음 해를 맞히면</b> (10 노트북 2절): ${MM.holdout_dataset} ${trainYears[0]}~${trainYears[trainYears.length - 1]}년으로 학습하고 ${testYears.join("·")}년을 한 번만 예측했습니다. "보간"은 5절의 교차검증 값입니다.
     치우침 = Σ(예측 − 실제) ÷ Σ실제이고, 음수면 전체로 낮게 예측한 것입니다. 날씨는 그날 관측한 값을 넣었으므로(일기예보가 아님) 실제로 앞날을 맞힐 때는 이보다 나쁠 수 있습니다.</p>
   ${table(D.holdout_scores, [{ k: "model", label: "모델" }, { k: "wape_cv", label: "보간 WAPE(%)", num: true, f: fmtNum(1) },
     { k: "wape_holdout", label: `${testYears.join("·")}년 떼어 두기 WAPE(%)`, num: true, f: fmtNum(1) }, { k: "change_pp", label: "차이(%p)", num: true, f: fmtSigned(1) },
     { k: "bias_holdout", label: "치우침(%)", num: true, f: fmtSigned(1) }])}
   <h2>7. 상권 추정의 가정</h2>
   <ul>
-    <li>상권 (${mainSet.label}): ${mainSet.desc}. 정의는 settings.md의 <code>market_area.method</code>와 <code>market_area.greedy</code>에 있고, 14 노트북이 data.js의 <code>market_sets.main</code>으로 넣습니다. 방법은 아래 7-1절.</li>
+    <li>상권 (${mainSet.label}): ${mainSet.desc}. 정의는 settings.md의 <code>market_area.method</code>와 <code>market_area.greedy</code>에 있고, 13 노트북이 data.js의 <code>market_sets.main</code>으로 넣습니다. 방법은 아래 7-1절.</li>
     <li>상권 추정 매출 = Σ(지역 업종 묶음 매출 × 상권의 몫). 몫 = 상권 전체의 몫(그 묶음 점포 가운데 상권 안에 있는 비중) × [α × 점포 비중 + (1 − α) × 유동인구 비중]. 종합 소매업은 편의점, 슈퍼·할인점, 기타로 나눕니다.</li>
-    <li>가중치 α는 경기 9개 시의 행정동 실제 매출로 검증해 업종마다 골랐습니다(13 노트북 2-1절). 유동인구 비중은 그 묶음 점포가 있는 상권끼리 계산하고, 달·요일마다 다른 값을 184일 매출로 평균해 몫 하나로 둡니다. α가 없는 업종 묶음은 점포 비중만 씁니다.</li>
+    <li>가중치 α는 경기 9개 시의 행정동 실제 매출로 검증해 업종마다 골랐습니다(12 노트북 2-1절). 유동인구 비중은 그 묶음 점포가 있는 상권끼리 계산하고, 달·요일마다 다른 값을 184일 매출로 평균해 몫 하나로 둡니다. α가 없는 업종 묶음은 점포 비중만 씁니다.</li>
     <li>짝이 되는 점포가 없는 7개 업종(백화점·면세점·쇼핑몰·택시·고속버스·주차장·영화/공연)은 상권·행정동 추정에서 뺍니다: ${pctTxt(M.excluded_share_pct)} (카드 데이터에서 다시 계산).</li>
     <li>상권 안 점포의 추정 매출은 지역 배분 가능 매출의 ${pctTxt(mainSet.market_cover_pct)}입니다.</li>
     <li>연령: 업종 묶음마다 지역 카드 고객 연령 비중에 (단위 유동인구 연령 비중 ÷ 지역 유동인구 연령 비중)을 곱합니다. 유동인구는 손님이 아니라 그 자리에 있던 사람이라 상대적 차이만 씁니다.</li>
-    <li>금액 범위: 감소율 95% 구간 × 점포당 매출 변동 폭 ${band[0].toFixed(2)}~${band[1].toFixed(2)}배 (강남 행정동별 점포당 매출의 25~75% 분위). 춘천도 같은 폭을 씁니다.</li>
-    <li><b>"추정(배분)"의 뜻</b>: 상권·행정동 값은 지역 합계(신한카드 결제)를 점포 수·유동인구와 연령 비중으로 나눈 값입니다. 상권·행정동 안에서 관측한 매출이 아니고, 단위 사이 차이는 업종·연령 구성 차이에서만 나옵니다.</li>
+    <li>금액 범위: ${HAS_CI ? "감소율 95% 구간 × " : ""}점포당 매출 변동 폭 ${band[0].toFixed(2)}~${band[1].toFixed(2)}배 (강남 행정동별 점포당 매출의 25~75% 분위). 춘천도 같은 폭을 씁니다.
+      ${HAS_CI ? "" : "팀 모형은 감소율의 95% 구간을 내지 않아, 범위에 감소율의 불확실성은 들어 있지 않습니다."}</li>
+    <li><b>"추정(배분)"의 뜻</b>: 상권·행정동 값은 지역 합계(신한카드 결제)를 점포 수·유동인구와 연령 비중으로 나눈 값입니다. 상권·행정동 안에서 관측한 매출이 아니고, 단위 사이 차이는 업종 구성 차이에서만 나옵니다(팀 모형의 효과는 연령대마다 같습니다).</li>
   </ul>
   <h2>7-1. 상권 정의: ${mainSet.label}</h2>
   <p>상권 정의는 팀 결정(2026-10-05)으로 하나입니다. 그전에 비교하던 정의(30m 연결, CNN 주소보정 등)와 상권 정의 비교 화면(탭 6)은 뺐습니다.
@@ -1077,26 +1091,28 @@ function init5() {
   <ul>
     <li><b>시나리오 범위</b>: 기온 ${fmtT(DG.grid[0])}~${fmtT(TMAX)}, 1℃ 간격에 ${fmtT(DG.records.yangsan_2026.temp)}(2026년 양산)을 격자 점으로 더했습니다. 1시간 최대 강수량 격자: ${DG.rain_grid.join(", ")} mm/h.</li>
     <li><b>모형 항 대응 규칙</b> (settings.md <code>web.direct.rain_to_terms</code>): 시간당 ${R.rain_to_terms.rain_strong}mm 이상 → 강수일 + 강한 비, ${R.rain_to_terms.rain}mm 이상 → 강수일, 그 밖 → 강수 없음.
-      M3의 강수 항은 이벤트(0/1)형이라 시간당 ${R.rain_to_terms.rain_strong}mm 이상은 세기를 구분하지 못합니다. 2025년 자료에서 시간당 ${R.rain_rare_mmh}mm 이상인 날: ${D.regions.map((r) => `${r} ${DG.rain_days_ge[r][DG.rain_grid.indexOf(R.rain_rare_mmh)]}일`).join(", ")}.</li>
-    <li><b>끝값 멈춤</b>: 기온이 2025년 관측 최고(${D.regions.map((r) => `${r} ${fmtT(DG.obs_max[r])}`).join(", ")})를 넘으면 M3 곡선이 학습 범위 끝값에서 멈춥니다. 그 위의 값은 모두 같고, 화면에 "모형 관측 범위 밖"이라고 표시합니다.</li>
+      화면의 강수 축은 이 세 단계로만 읽으므로 시간당 ${R.rain_to_terms.rain_strong}mm 이상은 세기를 구분하지 못합니다.
+      단계의 값은 그 단계의 날(강수일, 강한 비가 함께 온 강수일)에 실제로 온 일강수량을 팀 모형에 넣어 얻습니다(log(1 + 일강수량)의 평균). 2025년 자료에서 시간당 ${R.rain_rare_mmh}mm 이상인 날: ${D.regions.map((r) => `${r} ${DG.rain_days_ge[r][DG.rain_grid.indexOf(R.rain_rare_mmh)]}일`).join(", ")}.</li>
+    <li><b>끝값 멈춤</b>: 기온이 2025년 관측 최고(${D.regions.map((r) => `${r} ${fmtT(DG.obs_max[r])}`).join(", ")})를 넘으면 값이 관측 범위 끝값에서 멈춥니다. 그 위의 값은 모두 같고, 화면에 "모형 관측 범위 밖"이라고 표시합니다.</li>
     <li><b>프리셋과 맞춘 기준</b>: 기준 기온 = 프리셋 폭염 효과의 기준(<code>model.gam.heat_effect_reference</code> = 7~8월 폭염이 아닌 날 일최고기온의 중앙값: ${D.regions.map((r) => `${r} ${fmtT(DG.base_temp[r])}`).join(", ")}).
-      계산 단위 = 업종 × 연령 칸(없으면 업종 칸), 칸 효과 = exp(f(t) − f(기준 기온) + 강수 항 계수 합) − 1. 묶음 × 연령으로 모으는 가중(지역 매출), 단위 가중(추정 매출 비중 × 연령 비중), 하루 변화 금액의 기준(7~12월 하루 평균 추정 매출)도 프리셋과 같습니다.
-      칸의 곡선 계수는 저장된 것이 없어 13 노트북과 같은 사양으로 다시 얻었습니다(계수 차이 최대 ${M.direct_spec_diff_pp ?? "–"}%p).</li>
+      계산 단위 = 지역 × 공통 업종 칸(업종 묶음은 그 묶음이 든 공통 업종의 값, 모든 연령대에 같은 값), 칸 효과 = 팀 모형에 그 기온과 강수 단계의 강수량을 넣은 예측 ÷ 기준 조건(기준 기온, 0mm)의 예측 − 1.
+      단위 가중(추정 매출 비중 × 연령 비중), 하루 변화 금액의 기준(7~12월 하루 평균 추정 매출)도 프리셋과 같습니다. 13 노트북이 12 노트북과 같은 호출로 팀 모형을 다시 맞춥니다.</li>
     <li>그래서 기준 기온에서 강수 격자 ${R.rain_to_terms.rain}mm의 값은 프리셋 "강수일"과, ${R.rain_to_terms.rain_strong}mm 이상의 값은 프리셋 "강수일 + 강한 비"와 같습니다. 폭염은 프리셋이 여러 날 기온의 평균 효과라 한 기온의 직접 조정 값과 조금 다릅니다.</li>
-    <li>점추정만 보여 줍니다. 95% 구간·등급·급감 확률 증가는 프리셋에서만 제공합니다. 빈 날이 많아 M3를 맞추지 않은 칸은 "추정 불가"로 두고 채우지 않습니다.</li>
+    <li>점추정만 보여 줍니다. ${PRESET_ONLY}은 프리셋에서만 제공합니다. 팀 모형의 공통 업종 17개에 없는 업종 묶음은 "추정 불가"로 두고 채우지 않습니다.</li>
     <li><b>2026년 기록값 출처</b>: ${Object.values(DG.records).map((r) => `${r.label} (${r.date}), ${r.source}: <a href="${r.url}" target="_blank" rel="noopener">${r.url}</a>`).join("<br>")}</li>
   </ul>
   <h2>10. 날짜로 보기 (탭 4)</h2>
   <ul>
     <li><b>위 지도 (모형 아닌 실제 비교)</b>: 단위의 그날 추정 매출 ÷ 단위의 평상시 추정 매출 − 1. 단위 매출 = 지역 업종 묶음 일별 매출 × 단위의 몫(연령 전체라 연령 보정 계수 1), 행정동도 같은 식입니다.
       평상시 = 같은 달·같은 날 유형(평일/쉬는 날) 가운데 폭염일·강수일이 아닌 날의 평균. 색 범위 = 모든 날짜·단위 |변화율|의 ${Math.round(DV.color_quantile * 100)}분위.</li>
-    <li><b>아래 지도 (매출 예측)</b>: 그날 추정 매출 × 비율, 비율 = exp(f(시나리오 기온) − f(실제 기온)) × (시나리오 강수 항 ÷ 실제 강수 항). f = 지역 × 업종 묶음 M3 곡선(${fmtT(CV.grid[0])}~${fmtT(CV.grid[CV.grid.length - 1])} 격자, 사이는 선형 보간, 학습 범위 밖은 끝값).
-      실제 강수 항은 그날의 강수일·강한 비 판정입니다. 곡선이 없는 묶음(빈 날이 많은 칸)은 그대로 둡니다.</li>
-    <li>13 노트북의 반사실 계산과의 차이: 13은 업종 칸의 모형 적합값끼리 비교하고 고습도 항도 끄지만, 이 탭은 그날 실제(배분) 매출에 업종 묶음 곡선의 비율만 곱하고 고습도·한파 항은 그대로 둡니다. 기온을 학습 범위 끝값에서 멈추는 규칙은 같습니다.</li>
+    <li><b>아래 지도 (매출 예측)</b>: 그날 추정 매출 × 비율, 비율 = exp(f(시나리오 기온) − f(실제 기온)) × (시나리오 강수 단계의 값 ÷ 실제 강수 단계의 값). f = 지역 × 업종 묶음의 팀 모형 기온 반응(log 단위, ${fmtT(CV.grid[0])}~${fmtT(CV.grid[CV.grid.length - 1])} 격자, 사이는 선형 보간, 관측 범위 밖은 끝값).
+      실제 강수 단계는 그날의 강수일·강한 비 판정입니다. 팀 모형 효과가 없는 묶음(공통 업종 밖)은 그대로 둡니다.</li>
+    <li>12 노트북의 반사실 계산과의 차이: 13은 그날의 실제 일강수량을 0mm로 바꿔 예측하지만, 이 탭은 강수를 세 단계의 값끼리 비교합니다(단계의 값 = 그 단계 날들의 평균 일강수량에서의 효과).
+      그래서 같은 강수일이라도 그날 비가 많이 왔는지 적게 왔는지는 이 탭의 비율에 들어가지 않습니다.</li>
   </ul>
-  <h2>11. 구간과 자기상관</h2>
-  <p>M3 효과와 곡선의 95% 구간은 M3(statsmodels GLMGam)가 내는 공분산 그대로입니다. 같은 날 여러 칸, 이어진 날의 상관(자기상관)을 반영하지 않아 실제보다 좁을 수 있습니다.
-    업종 묶음·상권·행정동으로 모을 때도 칸 사이 오차를 독립으로 봅니다. 가설 검정(4절)만 주 단위 wild 클러스터 부트스트랩으로 이 상관을 다룹니다.</p>
+  <h2>11. 구간</h2>
+  <p>화면의 효과를 내는 팀 모형(칸별 다중선형회귀)은 95% 구간을 내지 않습니다. 그래서 변화율과 기온 반응 선에 구간이 없고, 금액 범위는 점포당 매출 변동 폭만 반영합니다.
+    <b>효과가 우연히 나올 크기인지는 이 화면의 값으로 알 수 없습니다.</b> 통계적 불확실성을 다룬 것은 가설 검정(4절)뿐이고, 거기서는 주 단위 wild 클러스터 부트스트랩으로 같은 날·이어진 날의 상관을 다룹니다.</p>
   <h2>12. 모형 이름(model_id)과 더미 사용 현황</h2>
   <p>화면 위쪽에 model_id를 보여 줍니다. 값을 얻지 못해 더미로 채운 필드는 model_id = "dummy"이고, 그 필드를 쓰는 화면에 "더미 데이터 — 실제 결과 아님" 배너가 뜹니다. 지금 더미로 채운 필드: <b>${M.dummy_fields.length ? M.dummy_fields.join(", ") : "없음"}</b>.</p>
   ${table(M.fields, [{ k: "label", label: "필드" }, { k: "model_id", label: "model_id" }, { k: "tabs", label: "쓰는 탭", f: (v) => v.map((t) => t.replace("t", "탭 ")).join(", ") }, { k: "source", label: "만든 곳" }])}
@@ -1105,16 +1121,16 @@ function init5() {
     <li>모든 결과는 탐색적입니다. 같은 기간 자료 안에서 비교한 결과이고 인과를 뜻하지 않습니다. 가설 N1~N15는 같은 자료의 탐색에서 나왔습니다.</li>
     <li>금액은 신한카드 결제 기준이고, 상권·행정동 금액은 배분할 수 있는 매출 기준입니다. 금액 단위는 확인되지 않았습니다(1절).</li>
     <li>상권·행정동 단위 정답 자료가 없어 추정값을 직접 검증할 수 없습니다. 단위 사이 차이는 구성 차이에서 나옵니다.</li>
-    <li>2026년 기록값(42.5℃, 시간당 124.5mm)은 2025년 자료의 범위 밖입니다. 기온은 곡선 끝값에서 멈추고, 강수는 모형이 시간당 15mm 이상을 구분하지 못하므로, 이 값의 결과는 모형이 학습한 범위 안의 값입니다.</li>
+    <li>2026년 기록값(42.5℃, 시간당 124.5mm)은 2025년 자료의 범위 밖입니다. 기온은 관측 범위 끝값에서 멈추고, 강수는 화면이 시간당 15mm 이상을 한 단계로 읽으므로, 이 값의 결과는 모형이 학습한 범위 안의 값입니다.</li>
     <li>카드 데이터의 빈 칸이 5건 미만 마스킹인지 확인되지 않았습니다. 상가정보 시점(2025년 10월)과 카드 기간(7~12월)이 다릅니다.</li>
     <li>폭염 기간 대부분이 휴가철과 겹칩니다. 7~12월 자료라 한파 사례가 적어 한파는 통제 변수로만 썼습니다.</li>
   </ul>
   <h2>14. 재현</h2>
-  <p>모든 정의값은 settings.md 한 곳에 있고(웹페이지 값은 <code>web</code> 절), 가설과 규칙은 preregistration.md에 결과를 보기 전에 적었습니다. 전처리는 code/preprocess.py 하나로 하고,
-    분석은 5단계 판 노트북 01~14를 번호 순서대로 돌립니다. 이 페이지의 모든 숫자는 14 노트북(웹페이지 데이터 만들기)이 만든 data/data.js에서 옵니다. data.js의 키마다 뜻과 형식은 DATA_CONTRACT.md에 있습니다.</p>`;
+  <p>모든 정의값은 settings.md 한 곳에 있고(웹페이지 값은 <code>web</code> 절), 가설은 preregistration.md에 결과를 보기 전에 적었습니다(채택·기각 판정은 하지 않습니다, 4절). 전처리는 code/preprocess.py 하나로 하고,
+    분석은 5단계 판 노트북 01~13를 번호 순서대로 돌립니다. 이 페이지의 모든 숫자는 13 노트북(웹페이지 데이터 만들기)이 만든 data/data.js에서 옵니다. data.js의 키마다 뜻과 형식은 DATA_CONTRACT.md에 있습니다.</p>`;
 }
 
-// ------------------------------------------------------------------ 상권 정의 설명 카드 (탭 5, data.js meta.market_note, 14 노트북이 settings.md 값으로 만든 글)
+// ------------------------------------------------------------------ 상권 정의 설명 카드 (탭 5, data.js meta.market_note, 13 노트북이 settings.md 값으로 만든 글)
 function defCard(d) {
   const li = (xs) => `<ul>${xs.map((x) => `<li>${x}</li>`).join("")}</ul>`;
   return `<div class="def-card">
@@ -1158,9 +1174,8 @@ function renderDefNote(oldTab6) {
 const INIT = { t1: init1, t2: init2, t3: init3, t4: init4, t5: init5 };
 const UPDATE = { t1: update1, t2: update2, t3: update3, t4: update4, t5: () => {} };
 const inited = {};
-function screenFields() {   // 지금 화면이 쓰는 필드 (탭 1의 직접 조정 필드는 직접 조정 모드일 때만, 급감 확률은 프리셋일 때만)
-  return D.meta.fields.filter((f) => f.tabs.includes(state.tab) && !(f.key === "direct" && state.tab === "t1" && state.mode !== "direct")
-    && !(f.key === "crash" && state.mode !== "preset"));
+function screenFields() {   // 지금 화면이 쓰는 필드 (탭 1의 직접 조정 필드는 직접 조정 모드일 때만)
+  return D.meta.fields.filter((f) => f.tabs.includes(state.tab) && !(f.key === "direct" && state.tab === "t1" && state.mode !== "direct"));
 }
 function updateBanner() {
   const d = screenFields().filter((f) => f.model_id === "dummy");

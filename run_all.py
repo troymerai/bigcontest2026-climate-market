@@ -1,4 +1,4 @@
-"""전체 실행: 원자료 확인 → 전처리(code/preprocess.py) → 팀 공유 표 → 상권 배분 가중치 α → 노트북 01~14를 번호 순서대로 실행하고 출력을 노트북에 저장한다.
+"""전체 실행: 원자료 확인 → 전처리(code/preprocess.py) → 팀 공유 표 → 상권 배분 가중치 α → 노트북 01~13를 번호 순서대로 실행하고 출력을 노트북에 저장한다.
 
     conda activate 26bigcontest
     python run_all.py                    # 전부 (경기 카드 전처리 포함. 걸리는 시간은 README "걸리는 시간과 PC")
@@ -7,9 +7,9 @@
     python run_all.py --no-check         # 원자료 sha256 확인을 건너뜀 (6GB를 읽는 데 1~2분)
 
 - 원자료(dataset/raw의 01~15)가 MANIFEST.csv의 sha256과 다르면 멈춘다. 팀 드라이브에서 받은 파일이 같은지 보는 것이다.
-- 팀 공유 표("지역 × 공통 업종 × 날", code/team_tables/make_team_tables.py)는 노트북 08·09·11과 α 적용 표가 읽는다.
+- 팀 공유 표("지역 × 공통 업종 × 날", code/team_tables/make_team_tables.py)는 노트북 08·09·10과 α 적용 표가 읽는다.
   전체 실행에서는 전처리 뒤에 항상 다시 만들고, 일부만 돌릴 때는 그 노트북이 들어 있는데 표가 없을 때만 만든다.
-- 상권 배분 가중치 α(code/allocation/의 스크립트 5개)는 노트북 13·14가 읽는다. 경기 유동인구·경기 행정동 카드 요약(각 약 3분)과
+- 상권 배분 가중치 α(code/allocation/의 스크립트 5개)는 노트북 12·13가 읽는다. 경기 유동인구·경기 행정동 카드 요약(각 약 3분)과
   검증용 표(약 1분 30초)는 결과 파일이 있으면 건너뛰고, α 검증과 강남·춘천 적용(합쳐 약 10초)은 13·14를 돌릴 때마다 다시 한다.
   원자료나 settings.md의 allocation_alpha 절을 바꿨으면 dataset/results/allocation/ 폴더를 지우고 돌린다.
 - 셀 하나라도 오류가 나면 거기서 멈추고, 오류가 난 상태의 노트북을 저장한 뒤 종료 코드 1을 낸다.
@@ -31,9 +31,9 @@ NB_DIR = ROOT / "notebooks"
 RAW = ROOT / "dataset" / "raw"
 LOG = ROOT / "dataset" / "results" / "run_log.csv"
 TEAM_TABLE_SCRIPT = ROOT / "code" / "team_tables" / "make_team_tables.py"
-TEAM_TABLE_NOTEBOOKS = {"08", "09", "11", "13", "14"}  # 팀 공유 표를 읽는 노트북 (팀 모델링) 또는 α 적용 표가 필요한 노트북
+TEAM_TABLE_NOTEBOOKS = {"08", "09", "10", "12", "13"}  # 팀 공유 표를 읽는 노트북 (팀 모델링) 또는 α 적용 표가 필요한 노트북
 ALLOCATION_DIR = ROOT / "code" / "allocation"
-ALLOCATION_NOTEBOOKS = {"13", "14"}                    # 상권 배분 가중치 α를 읽는 노트북
+ALLOCATION_NOTEBOOKS = {"12", "13"}                    # 상권 배분 가중치 α를 읽는 노트북
 # α를 구하는 단계: (스크립트, 결과 폴더 기준으로 이 파일이 있으면 건너뜀. None이면 늘 돌림)
 ALLOCATION_STEPS = [
     ("flow16.py", "경기_행정동_요약/flow16_main_long.parquet"),          # 경기 유동인구 (공식 데이터셋 16)
@@ -126,9 +126,9 @@ def run_notebook(path: Path) -> str:
 
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
-    ap = argparse.ArgumentParser(description="전처리와 노트북 01~14를 순서대로 실행")
+    ap = argparse.ArgumentParser(description="전처리와 노트북 01~13를 순서대로 실행")
     ap.add_argument("--from", dest="start", help="이 번호의 노트북부터 (예: 09)")
-    ap.add_argument("--only", nargs="+", help="이 번호의 노트북만 (예: 12 13 14)")
+    ap.add_argument("--only", nargs="+", help="이 번호의 노트북만 (예: 11 12 13)")
     ap.add_argument("--no-check", action="store_true", help="원자료 sha256 확인을 건너뜀")
     a = ap.parse_args()
     notebooks = sorted(NB_DIR.glob("[0-9][0-9]_*.ipynb"))
