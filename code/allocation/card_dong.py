@@ -7,7 +7,7 @@
 - 읽는 방법은 전처리 단계 8(code/preprocess.py)과 같다: 압축 안에서 csv를 하나씩 읽어 모은 뒤 버린다(풀면 48GB).
 - 결과 (dataset/results/allocation/경기_행정동_요약/):
   - card_dong_ind_month.parquet   시 × 행정동 × 업종 × 달: 금액, 건수, 결제가 있던 날 수      (모든 시, 모든 달. 행정동코드 대조와 가게 위치 확인)
-  - card_dong_ind_day.parquet     배분 검증 시(settings.md allocation_alpha.gyeonggi_validation.cities)의 주 분석 기간: 행정동 × 업종 × 날의 금액, 건수
+  - card_dong_ind_day.parquet     배분 검증 시(settings.md allocation.gyeonggi_validation.cities)의 주 분석 기간: 행정동 × 업종 × 날의 금액, 건수
 """
 import argparse
 import io

@@ -1,4 +1,4 @@
-"""분석 함수: 분석 노트북(notebooks/01~13, 5단계 판)이 부르는 계산을 모두 모았습니다.
+"""분석 함수: 분석 노트북(notebooks/01~14, 5단계 판)이 부르는 계산을 모두 모았습니다.
 
 노트북은 이 파일의 함수를 불러 계산하고, 결과를 표와 그림으로 보여 줍니다. 목차 (절 번호)
    1 달력                          2 날씨 표와 이상기상 판정          3 카드 매출 배열과 빈 날 처리
@@ -12,7 +12,8 @@
 - 칸: 분석 단위가 되는 조합입니다 (예: 지역 × 업종, 지역 × 업종 × 연령대). 칸마다 184일(2025-07-01~12-31)의 매출이 있습니다.
 - 이상기상: 폭염일, 강수일, 강한 비, 고습도일, 한파일. 정의는 settings.md의 weather.episode.events에 있습니다.
 - 평상시 날: 이상기상도 공휴일도 아닌 날
-- 모형: 효과와 예측은 팀 모델링(code/modeling.py: 기준, 칸별 다중선형회귀, XGBoost, LightGBM. 상권 추정의 효과는 13-2절)에서 옵니다.
+- 모형: 효과와 예측은 팀 모델링(code/modeling.py)에서 옵니다. 효과는 업종별 HGAM 하나이고(08 노트북이 저장, 상권 추정은 13-2절),
+  기준·다중선형회귀·XGBoost·LightGBM은 성능 비교표에만 있습니다.
   이 파일에 있는 모형은 가설 검정 모형(8절)뿐입니다. 그전의 M0~M4(M4 = 매출 급감일 분류)는 2026-10-13까지 모두 뺐습니다.
 - 모든 결과는 탐색적입니다. 같은 자료로 여러 조합을 살펴본 결과이므로 검증된 결론으로 쓰지 않습니다.
 - 정의값은 settings.md에서 읽습니다(get). 이 파일에는 정의값이 없습니다.
@@ -1466,18 +1467,19 @@ def split_table(cfg: dict) -> pd.DataFrame:
 # ==============================================================================================================
 # 13. 상권 추정 (preregistration.md 9절, settings.md market_area·flow). 모든 상권 값은 추정이고 탐색적이다
 #   1) 배분 묶음: 카드 업종 → 묶음 (KSIC 소분류, 471만 세 묶음). 짝이 되는 점포가 없는 업종은 뺀다
-#   2) 상권 추정 매출 = Σ_묶음 (지역 묶음 매출 × 상권의 몫). 몫 = 점포 비중과 유동인구 비중을 α로 섞은 값 (2026-10-11. 그전에는 점포 비중만)
+#   2) 상권 추정 매출 = Σ_묶음 (지역 묶음 매출 × 상권의 몫). 몫 = 지역 → 행정동(세세분류 점포 무게와 유동인구 변환) × 행정동 → 상권 조각(같은 점포 무게)
+#      (2026-10-23. 2026-10-11~10-22는 점포 비중과 유동인구 비중을 α로 섞은 값, 그전에는 점포 비중만)
 #   3) 연령 비중: 지역 묶음 카드 연령 비중 × (상권 유동인구 연령 비중 ÷ 지역 유동인구 연령 비중), 20대 이상
-#   4) 취약도(감소율 %) = Σ 추정 매출 비중 × 연령 비중 × 묶음·연령 효과. 효과는 팀 모형에서 온다 (13-2절. 연령대별 차이와 95% 구간은 없다)
-#   5) 금액 = 상권 추정 일평균 매출 × 감소율, 범위 = 점포당 매출 변동 폭 (감소율 구간이 있으면 그것도 곱한다)
-#   6) 날마다: 상권 추정 매출(실제 기반 배분)과 "이상기상이 없었다면" 매출(팀 모형의 반사실, 13-2절)
+#   4) 취약도(감소율 %) = Σ 추정 매출 비중 × 연령 비중 × 묶음·연령 효과. 효과는 HGAM에서 온다 (13-2절. 연령대별 차이는 없고, 95% 구간은 부트스트랩)
+#   5) 금액 = 상권 추정 일평균 매출 × 감소율, 범위 = 감소율 95% 구간 × 점포당 매출 변동 폭
+#   6) 날마다: 상권 추정 매출(실제 기반 배분)과 "이상기상이 없었다면" 매출(HGAM의 반사실, 13-2절)
 # ==============================================================================================================
 MARKET_AGES = ["20대", "30대", "40대", "50대", "60대 이상"]
 
 
 def market_bundle_map(cfg: dict, rows: pd.DataFrame) -> pd.DataFrame:
     """카드 업종 → 배분 묶음 (industry, industry_group, bundle). 짝이 되는 점포가 없는 업종은 bundle이 빈 값."""
-    assert get(cfg, "market_area.allocation") in ("store_count_within_bundle", "store_and_flow_alpha")
+    assert get(cfg, "market_area.allocation") == "dong_then_market_piece"
     m = rows.groupby("industry")["industry_group"].first().reset_index()
     split = {i: b for b, v in get(cfg, "market_area.split_bundles").items() for i in v["industries"]}
     no_store = set(get(cfg, "market_area.no_store_card_industries"))
@@ -1498,82 +1500,51 @@ def market_store_bundles(cfg: dict, stores: pd.DataFrame) -> pd.DataFrame:
     return s
 
 
-def market_composition(cfg: dict, rows: pd.DataFrame, bmap: pd.DataFrame, stores_b: pd.DataFrame, mstores: pd.DataFrame,
-                       markets: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """상권 × 묶음 점포 수, 몫(share), 추정 매출(7~12월 합계, 신한카드 결제 기준). 반환: (상권 × 묶음 표, 지역 × 묶음 표).
-    몫 = 지역 묶음 매출 가운데 이 상권에 가는 비율. market_area.allocation이 store_count_within_bundle이면 상권 점포 수 ÷ 지역 점포 수,
-    store_and_flow_alpha면 유동인구 비중을 섞은 값이다 (alpha_composition. 2026-10-11)."""
-    r = rows.merge(bmap[["industry", "bundle"]], on="industry")
-    r = r[r["bundle"].ne("")]
-    S = r.groupby(["region", "bundle"])["amount"].sum().rename("region_sales")
-    # 배분할 카드 업종이 없는 점포 묶음(예: 591 영화 제작사. 카드 영화/공연은 짝이 없어 뺌)은 쓰지 않는다
-    stores_b = stores_b[stores_b["bundle"].isin(set(bmap["bundle"]) - {""})]
-    N = stores_b.groupby(["region", "bundle"]).size().rename("region_stores")
-    reg = pd.concat([S, N], axis=1).fillna(0).reset_index()
-    reg["per_store"] = reg["region_sales"] / reg["region_stores"].where(reg["region_stores"] > 0)
-    snap = get(cfg, "market_area.main_snapshot")
-    ms = mstores[mstores["snapshot"].eq(snap)][["상가업소번호", "market_id"]]
-    st = stores_b[stores_b["bundle"].ne("")].merge(ms, on="상가업소번호")
-    n = st.groupby(["market_id", "region", "bundle"]).size().rename("n_store").reset_index()
-    mk = markets[markets["snapshot"].eq(snap)][["market_id", "region"]]
-    comp = mk.merge(n, on=["market_id", "region"], how="left").merge(reg, on=["region", "bundle"], how="left")
-    comp = comp[comp["bundle"].notna()]
-    comp["share"] = (comp["n_store"] / comp["region_stores"].where(comp["region_stores"] > 0)).fillna(0)
-    comp["est_sales"] = comp["n_store"] * comp["per_store"].fillna(0)
-    if get(cfg, "market_area.allocation") == "store_and_flow_alpha":
-        comp = alpha_composition(cfg, comp, reg, rows, bmap, markets[markets["snapshot"].eq(snap)])
-    return comp, reg
-
-
-# ---- 상권 배분 가중치 α (2026-10-11에 experiments/allocation_alpha에서 옮김. settings.md allocation_alpha)
-#   구·시 매출을 단위(상권 또는 행정동)에 나눌 때 점포 비중 p와 유동인구 비중 q를 섞는다: w = α·p + (1 − α)·q
-#   α는 경기 9개 시의 행정동 실제 매출로 검증해 업종마다 고른 값이다 (code/allocation/validate_gyeonggi.py)
+# ---- 시·구 매출을 행정동과 상권으로 나누기 (2026-10-23. settings.md allocation 절, 경기 학습은 code/allocation/)
+#   1) 지역 → 행정동: 묶음의 KSIC 소분류가 공통 업종이면 경기에서 배운 세세분류 무게와 고른 변환(점포 비중 S, 유동인구 변환 V, 요일 비 R)으로,
+#      아니면 점포 수 비중으로 날마다 나눈다 (code/allocation/dong_rule.py, 계산은 상원 원본 allocation_core.shares)
+#   2) 행정동 → 상권 조각: 같은 세세분류 무게의 점포 점수 비중 (행정동 안에는 정답이 없어 유동인구 변환을 쓰지 않음). 상권에 들지 않는 점포의 몫은 "상권 밖"
+#   3) 몫은 단위 × 묶음마다 하나: 날마다의 몫을 그 묶음의 184일 지역 매출로 가중 평균한다
 ALLOCATION_DIR = "allocation"                     # dataset/results/allocation/ (code/allocation/의 스크립트가 만든다)
-ALPHA_VALIDATION_DIR = "경기_검증"
+LEARN_DIR = "경기_학습"
+_DONG_FLOW_CACHE = {}
 _FLOW_WEEKDAY_CACHE = {}
 
 
-def store_and_flow_shares(store_count: np.ndarray, usual_flow: np.ndarray, rules: dict) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """점포 비중 p와 유동인구 비중 q. 경기 검증(행정동)과 강남·춘천 적용(상권, 행정동)이 이 함수 하나를 쓴다.
-
-    store_count [단위, 업종] 점포 수, usual_flow [단위, 날] 평소 유동인구, rules = settings.md allocation_alpha.flow_share
-    반환: p [단위, 업종], q [단위, 업종, 날], q를 만들 수 있었는지 [업종, 날]
-    """
-    assert rules["only_units_with_stores"] is True
-    assert rules["no_store_in_region"] == {"p": "equal", "q": "all_units"}
-    n_units = len(store_count)
-
-    # 그 업종 점포가 지역에 하나도 없으면 p는 모든 단위에 똑같이 나눈다
-    stores_total = store_count.sum(axis=0)
-    industry_has_store = stores_total > 0
-    safe_stores_total = np.where(industry_has_store, stores_total, 1)        # 0으로 나누지 않게
-    store_share = np.where(industry_has_store, store_count / safe_stores_total, 1.0 / n_units)
-
-    # q는 그 업종 점포가 있는 단위끼리만 계산한다. 점포가 없는 단위는 사람이 많아도 0
-    unit_is_counted = np.where(industry_has_store, store_count > 0, True)
-    flow_counted = usual_flow[:, None, :] * unit_is_counted[:, :, None]
-    flow_total = flow_counted.sum(axis=0, keepdims=True)
-    safe_flow_total = np.where(flow_total > 0, flow_total, 1)
-    flow_share = np.where(flow_total > 0, flow_counted / safe_flow_total, 0.0)
-    flow_ok = flow_total[0] > 0
-    return store_share, flow_share, flow_ok
-
-
 def allocation_result(*parts: str):
-    """α 검증 스크립트가 만든 결과 파일의 경로 (dataset/results/allocation/…)."""
+    """code/allocation/의 스크립트가 만든 결과 파일의 경로 (dataset/results/allocation/…)."""
     return paths()["results_dir"].joinpath(ALLOCATION_DIR, *parts)
 
 
-def allocation_alpha_table(cfg: dict) -> pd.DataFrame:
-    """경기 검증이 고른 업종별 α. 한 줄 = 공통 업종 하나(ksic_group = 바탕이 되는 KSIC 소분류), alpha_used = 쓰는 값.
-    code/allocation/validate_gyeonggi.py가 만든 알파_업종별.csv를 읽는다. 맨 아래 "모든 업종" 줄은 뺀다."""
-    path = allocation_result(ALPHA_VALIDATION_DIR, "알파_업종별.csv")
-    if not path.exists():
-        raise FileNotFoundError(f"{path} 가 없습니다. 먼저 α 검증을 돌리세요: python run_all.py (또는 code/allocation/의 스크립트를 순서대로)")
-    table = pd.read_csv(path, dtype={"ksic_group": str})
-    table = table[table["ksic_group"].notna()].reset_index(drop=True)
-    assert table["alpha_used"].between(0, 1).all() and table["ksic_group"].is_unique
-    return table
+def _allocation_module():
+    """code/allocation/dong_rule.py (상원 원본 allocation_core.py를 감싼 것)."""
+    import sys as _sys
+    from pathlib import Path as _Path
+    folder = str(_Path(__file__).resolve().parent / "allocation")
+    if folder not in _sys.path:
+        _sys.path.insert(0, folder)
+    import dong_rule
+    return dong_rule
+
+
+def allocation_rules(cfg: dict) -> dict:
+    """공통 업종(KSIC 소분류)마다 강남·춘천에 쓰는 규칙: {소분류: {industry, method, parameters, weights(세세분류 → 무게 또는 None), mean_weight}}.
+    code/allocation/learn_weights.py가 만든 고른_변환.csv(고른 방법)와 무게_세세분류.csv(8개 시 모든 날로 배운 무게)를 읽는다."""
+    choice_path = allocation_result(LEARN_DIR, "고른_변환.csv")
+    if not choice_path.exists():
+        raise FileNotFoundError(f"{choice_path} 가 없습니다. 먼저 배분 규칙을 배우세요: python run_all.py (또는 code/allocation/의 스크립트를 순서대로)")
+    candidates = get(cfg, "allocation.candidates")
+    choices = pd.read_csv(choice_path, dtype={"g": str})
+    weights = pd.read_csv(allocation_result(LEARN_DIR, "무게_세세분류.csv"), dtype={"g": str, "subtype": str})
+    rules = {}
+    for row in choices.itertuples(index=False):
+        spec = candidates[row.chosen]
+        learned = weights[weights["g"].eq(row.g)]
+        uses_weights = spec["weights"] == "learned"
+        mean_weight = float(np.average(learned["weight"], weights=learned["stores_gyeonggi"])) if uses_weights else 1.0
+        rules[row.g] = {"industry": row.industry, "method": row.chosen, "parameters": list(spec["parameters"]),
+                        "weights": dict(zip(learned["subtype"], learned["weight"])) if uses_weights else None, "mean_weight": mean_weight}
+    return rules
 
 
 def flow_weekday_points(cfg: dict) -> pd.DataFrame:
@@ -1585,7 +1556,7 @@ def flow_weekday_points(cfg: dict) -> pd.DataFrame:
     from pathlib import Path as _Path
     from common import zip_files
     assert get(cfg, "flow.dedup") == "drop_exact_duplicate_rows"
-    rules = get(cfg, "allocation_alpha.gangnam_chuncheon")
+    rules = get(cfg, "allocation.gangnam_chuncheon")
     weekday_columns = rules["flow_weekday_columns"]
     file_prefix = rules["flow_table"] + "_"
     block_prefix_to_region = get(cfg, "region.flow_block_prefix")
@@ -1608,92 +1579,189 @@ def flow_weekday_points(cfg: dict) -> pd.DataFrame:
     return points
 
 
-def unit_weekday_flow(cfg: dict, units: pd.DataFrame, flow_points: pd.DataFrame) -> pd.Series:
-    """단위(상권 또는 행정동) × 달 × 요일의 유동인구. 격자점이 단위 안에 있으면 그 단위의 것으로 본다 (settings.md flow.overlay).
-    units: market_id, region, geometry_wkt. 반환: (market_id, month, dow) → 인구수 합."""
+def _points_in_units(cfg: dict, points: pd.DataFrame, units: pd.DataFrame) -> pd.DataFrame:
+    """격자점(region, x, y) → 단위(market_id). 격자점이 단위 경계 안에 있으면 그 단위다 (flow.overlay). 같은 지역끼리만."""
     from shapely import wkt as _wkt
     assert get(cfg, "flow.overlay") == "point_in_market"
     crs = get(cfg, "market_area.crs")
-    xy = flow_points[["region", "x", "y"]].drop_duplicates()
+    xy = points[["region", "x", "y"]].drop_duplicates()
     points_geo = gpd.GeoDataFrame(xy, geometry=gpd.points_from_xy(xy["x"], xy["y"]), crs=crs)
     units_geo = gpd.GeoDataFrame(units[["market_id", "region"]].copy(), geometry=units["geometry_wkt"].map(_wkt.loads), crs=crs)
     joined = gpd.sjoin(points_geo, units_geo, predicate="within")
-    joined = joined[joined["region_left"].eq(joined["region_right"])]         # 같은 지역끼리만
-    point_to_unit = joined.rename(columns={"region_left": "region"})[["region", "x", "y", "market_id"]]
-    point_to_unit = point_to_unit.drop_duplicates(["region", "x", "y"])       # 경계선 위의 점은 한 단위에만 넣는다
-    inside = flow_points.merge(point_to_unit, on=["region", "x", "y"])
+    joined = joined[joined["region_left"].eq(joined["region_right"])].rename(columns={"region_left": "region"})
+    return joined[["region", "x", "y", "market_id"]].drop_duplicates(["region", "x", "y"])       # 경계선 위의 점은 한 단위에만
+
+
+def unit_weekday_flow(cfg: dict, units: pd.DataFrame, flow_points: pd.DataFrame) -> pd.Series:
+    """단위(상권 또는 행정동) × 달 × 요일의 유동인구. 반환: (market_id, month, dow) → 인구수 합."""
+    inside = flow_points.merge(_points_in_units(cfg, flow_points, units), on=["region", "x", "y"])
     return inside.groupby(["market_id", "month", "dow"])["pop"].sum()
 
 
-def alpha_composition(cfg: dict, comp: pd.DataFrame, reg: pd.DataFrame, rows: pd.DataFrame, bmap: pd.DataFrame,
-                      units: pd.DataFrame) -> pd.DataFrame:
-    """단위 × 묶음의 몫(share)을 점포 비중과 유동인구 비중을 섞은 값으로 바꾼다 (market_area.allocation = store_and_flow_alpha).
+def dong_flow(cfg: dict, dong_units_table: pd.DataFrame) -> dict:
+    """행정동마다 달마다의 유동인구 재료 (지역 → 행정동 배분에 씀). {지역: {"dongs", "area", 달: {"weekday"[7, 행정동], "flow_mean", "age_20_39", "age_20_59"}}}.
+    요일별 유동인구는 SK텔레콤 요일별 파일, 20~39세·20~59세는 성·연령 파일(전처리 flow_age)을 50m 격자점이 든 행정동으로 모은 것이다.
+    월평균 = 일곱 요일 값의 평균. 시각별 유동인구는 쓰는 후보가 없어 만들지 않는다 (dong_rule.parameter_uses_hourly로 확인)."""
+    key = tuple(sorted(dong_units_table["market_id"]))
+    if key in _DONG_FLOW_CACHE:
+        return _DONG_FLOW_CACHE[key]
+    rules = get(cfg, "allocation.gangnam_chuncheon")
+    weekday = flow_weekday_points(cfg)
+    weekday_by_unit = unit_weekday_flow(cfg, dong_units_table, weekday)
+    age = processed("flow_age")
+    age = age[age["region"].isin(dong_units_table["region"].unique())]
+    age_points = age.groupby(["month", "region", "x", "y", "age"], observed=True, as_index=False)["pop"].sum()
+    age_inside = age_points.merge(_points_in_units(cfg, age_points, dong_units_table), on=["region", "x", "y"])
+    young = age_inside[age_inside["age"].isin(rules["young_ages"])].groupby(["market_id", "month"], observed=True)["pop"].sum()
+    adult = age_inside[age_inside["age"].isin(rules["adult_ages"])].groupby(["market_id", "month"], observed=True)["pop"].sum()
+    out = {}
+    for region, units in dong_units_table.groupby("region", sort=False):
+        dongs = list(units["market_id"])
+        by_region = {"dongs": dongs, "area": units["area_m2"].to_numpy(float)}
+        for month in sorted(weekday["month"].unique()):
+            matrix = np.array([[weekday_by_unit.get((dong, month, day), 0.0) for dong in dongs] for day in range(7)])
+            by_region[month] = {"weekday": matrix, "flow_mean": matrix.mean(axis=0),
+                                "age_20_39": np.array([young.get((dong, month), 0.0) for dong in dongs]),
+                                "age_20_59": np.array([adult.get((dong, month), 0.0) for dong in dongs])}
+        out[region] = by_region
+    _DONG_FLOW_CACHE[key] = out
+    return out
 
-    두 단계로 나눈다 (settings.md allocation_alpha.gangnam_chuncheon.stages).
-      1) 단위 전체의 몫 = 그 묶음 점포 가운데 단위 안에 있는 비중 (α를 쓰지 않는다. 상권이면 상권 밖 점포의 몫이 빠진다)
-      2) 단위끼리는 날마다 w = α·p + (1 − α)·q. p = 단위 점포 수 ÷ 단위 안 점포 수, q = 그 묶음 점포가 있는 단위끼리의 유동인구 비중
-    몫은 단위 × 묶음마다 하나로 둔다: 날마다의 w를 그 묶음의 지역 일별 매출로 가중 평균한다 (allocation_alpha.unit_share).
-    α는 묶음의 KSIC 소분류로 찾고, α가 없는 묶음은 점포 비중만 쓴다 (α = 1, allocation_alpha.bundles_without_alpha).
-    반환: comp와 같은 줄. share·est_sales가 새 값이고 share_h1·est_sales_h1(점포 비중만 쓴 값), alpha, inside_share 열이 더 있다.
-    """
-    rules = get(cfg, "allocation_alpha")
-    assert rules["unit_share"] == "sales_weighted_period_mean" and rules["bundles_without_alpha"] == "store_share_only"
-    assert rules["gangnam_chuncheon"]["stages"] == "inside_share_by_stores_then_alpha_within_markets"
-    assert rules["gangnam_chuncheon"]["no_flow"] == "use_p"
-    alpha_by_group = allocation_alpha_table(cfg).set_index("ksic_group")["alpha_used"].to_dict()
+
+def _bundle_coefficients(rule: dict | None, subtypes: list[str]) -> np.ndarray:
+    """세세분류마다의 무게. 무게를 쓰지 않는 묶음(규칙이 없거나 점포 수만)은 1, 경기에서 배우지 못한 세세분류는 업종 평균 무게."""
+    if rule is None or rule["weights"] is None:
+        return np.ones(len(subtypes))
+    return np.array([rule["weights"].get(subtype, rule["mean_weight"]) for subtype in subtypes])
+
+
+def dong_bundle_shares(cfg: dict, rows: pd.DataFrame, bmap: pd.DataFrame, stores_b: pd.DataFrame, dong_stores: pd.DataFrame,
+                       dong_units_table: pd.DataFrame) -> pd.DataFrame:
+    """지역 → 행정동의 묶음 몫 (184일 지역 매출로 가중 평균한 몫 하나). 반환: region, market_id(행정동), bundle, share, n_store, method.
+    dong_stores: 상가업소번호 → market_id(행정동) (dong_units의 점포 배정)."""
+    rule_module = _allocation_module()
+    rules = allocation_rules(cfg)
     cal = calendar_build(cfg)
-    day_month = cal["date"].dt.strftime("%Y%m").tolist()
-    day_dow = cal["date"].dt.dayofweek.tolist()
-    flow_points = flow_weekday_points(cfg)
-    assert sorted(set(day_month)) == sorted(flow_points["month"].unique()), "유동인구의 달이 분석 기간의 달과 다르다"
-    unit_flow = unit_weekday_flow(cfg, units, flow_points)
-
-    # 지역 × 묶음 × 날 매출 (몫을 평균할 때의 가중치)
+    months = cal["date"].dt.strftime("%Y%m")
+    flow = dong_flow(cfg, dong_units_table)
     daily = rows.merge(bmap[["industry", "bundle"]], on="industry")
     daily = daily[daily["bundle"].ne("")].merge(cal[["date", "day_idx"]], on="date")
     daily = daily.groupby(["region", "bundle", "day_idx"])["amount"].sum()
+    stores = stores_b[stores_b["bundle"].ne("")].merge(dong_stores[["상가업소번호", "market_id"]], on="상가업소번호")
+    with_sales = set(daily.index.droplevel("day_idx").unique())
+    out = []
+    for region, in_region in stores.groupby("region", sort=False):
+        units = flow[region]
+        dongs = units["dongs"]
+        for bundle, bundle_stores in in_region.groupby("bundle", sort=True):
+            if (region, bundle) not in with_sales:
+                continue
+            rule = rules.get(bundle.split("-")[0])
+            subtypes = sorted(bundle_stores["ksic11"].unique())
+            counts = bundle_stores.pivot_table(index="market_id", columns="ksic11", values="상가업소번호", aggfunc="count")
+            counts = counts.reindex(index=dongs, columns=subtypes).fillna(0).to_numpy(float)
+            coefficients = _bundle_coefficients(rule, subtypes)
+            if rule is None:
+                share_by_day = np.tile(rule_module.normalize(counts @ coefficients), (len(cal), 1))
+                method = get(cfg, "allocation.reference_method")
+            else:
+                assert not rule_module.parameter_uses_hourly(rule["parameters"]), "시각별 유동인구를 쓰는 후보는 강남·춘천에 만들지 않았다"
+                blocks, order = [], []
+                for month, in_month in cal.groupby(months, sort=True):
+                    material = units[month]
+                    hourly = np.tile(material["flow_mean"][:, None], (1, rule_module.N_HOURS))   # 쓰지 않는 자리 (위 확인)
+                    static = rule_module.block_static(region, month, counts, coefficients, material["flow_mean"], hourly, units["area"],
+                                                      material["age_20_39"], material["age_20_59"], dongs)
+                    ratio = rule_module.weekday_ratio(material["weekday"], material["flow_mean"], in_month["date"].dt.dayofweek.to_numpy())
+                    blocks.append((static, ratio))
+                    order.append(in_month["day_idx"].to_numpy())
+                share_by_day = np.zeros((len(cal), len(dongs)))
+                for day_index, shares in zip(order, rule_module.daily_shares(blocks, rule["parameters"])):
+                    share_by_day[day_index] = shares
+                method = rule["method"]
+            sales = daily.loc[(region, bundle)].reindex(cal["day_idx"]).fillna(0).to_numpy(float)
+            share = share_by_day.T @ sales / sales.sum() if sales.sum() > 0 else share_by_day.mean(axis=0)
+            assert np.isclose(share.sum(), 1.0), (region, bundle)
+            out.append(pd.DataFrame({"region": region, "market_id": dongs, "bundle": bundle, "share": share,
+                                     "n_store": counts.sum(axis=1), "method": method}))
+    return pd.concat(out, ignore_index=True)
 
-    parts = []
-    for region, region_comp in comp.groupby("region", sort=False):
-        unit_ids = list(units.loc[units["region"].eq(region), "market_id"])
-        bundles = sorted(region_comp["bundle"].unique())
-        region_table = reg[reg["region"].eq(region)].set_index("bundle").reindex(bundles)
-        # [단위, 묶음] 점포 수
-        store_count = region_comp.pivot(index="market_id", columns="bundle", values="n_store")
-        store_count = store_count.reindex(index=unit_ids, columns=bundles).fillna(0).to_numpy(float)
-        inside_share = store_count.sum(axis=0) / region_table["region_stores"].to_numpy(float)      # 1단계
-        # [단위, 날] 평소 유동인구: 그 달 그 요일의 값
-        usual_flow = np.array([[unit_flow.get((unit_id, month, dow), 0.0) for month, dow in zip(day_month, day_dow)]
-                               for unit_id in unit_ids])
-        store_share, flow_share, flow_ok = store_and_flow_shares(store_count, usual_flow, rules["flow_share"])
-        alpha = np.array([alpha_by_group.get(bundle.split("-")[0], 1.0) for bundle in bundles])
-        mixed = alpha[None, :, None] * store_share[:, :, None] + (1 - alpha[None, :, None]) * flow_share
-        weight = np.where(flow_ok[None], mixed, store_share[:, :, None])                            # [단위, 묶음, 날]. 2단계
-        # [묶음, 날] 지역 매출로 가중 평균한 몫 하나
-        bundle_sales = daily.loc[region].unstack("day_idx").reindex(index=bundles, columns=cal["day_idx"]).fillna(0).to_numpy(float)
-        sales_total = bundle_sales.sum(axis=1)
-        safe_total = np.where(sales_total > 0, sales_total, 1)
-        mean_weight = np.where(sales_total[None, :] > 0, (weight * bundle_sales[None]).sum(axis=2) / safe_total[None, :], store_share)
-        share = inside_share[None, :] * mean_weight                                                # [단위, 묶음]
-        assert np.allclose(share.sum(axis=0), inside_share), f"{region}: 단위 몫의 합이 단위 전체의 몫과 다르다"
 
-        unit_position = {unit_id: position for position, unit_id in enumerate(unit_ids)}
-        bundle_position = {bundle: position for position, bundle in enumerate(bundles)}
-        updated = region_comp.copy()
-        row_units = updated["market_id"].map(unit_position).to_numpy()
-        row_bundles = updated["bundle"].map(bundle_position).to_numpy()
-        updated["share_h1"] = updated["share"]
-        updated["est_sales_h1"] = updated["est_sales"]
-        updated["alpha"] = alpha[row_bundles]
-        updated["inside_share"] = inside_share[row_bundles]
-        updated["share"] = share[row_units, row_bundles]
-        updated["est_sales"] = updated["region_sales"] * updated["share"]
-        parts.append(updated)
-    result = pd.concat(parts).loc[comp.index]
-    # 묶음마다 단위에 간 매출의 합은 점포 비중만 쓴 때와 같다 (단위 전체의 몫은 α를 쓰지 않으므로)
-    totals = result.groupby(["region", "bundle"])[["est_sales", "est_sales_h1"]].sum()
-    assert np.allclose(totals["est_sales"], totals["est_sales_h1"]), "α를 섞은 뒤 묶음 합계가 달라졌다"
-    return result
+def piece_bundle_shares(cfg: dict, stores_b: pd.DataFrame, dong_stores: pd.DataFrame, market_stores: pd.DataFrame) -> pd.DataFrame:
+    """행정동 → 상권 조각(상권 경계 ∩ 행정동)과 "상권 밖"의 묶음 몫: 같은 세세분류 무게로 센 점포 점수의 비중.
+    점포는 행정동코드로 행정동에, 상권 점포 표로 상권에 넣는다. 반환: region, dong_id, piece_id, market_id, bundle, share_in_dong, n_store."""
+    rules = allocation_rules(cfg)
+    outside = get(cfg, "allocation.gangnam_chuncheon")["outside_label"]
+    snap = get(cfg, "market_area.main_snapshot")
+    in_market = market_stores[market_stores["snapshot"].eq(snap) & market_stores["market_id"].ne("")][["상가업소번호", "market_id"]]
+    stores = stores_b[stores_b["bundle"].ne("")].merge(dong_stores[["상가업소번호", "market_id"]].rename(columns={"market_id": "dong_id"}), on="상가업소번호")
+    stores = stores.merge(in_market, on="상가업소번호", how="left")
+    stores["market_id"] = stores["market_id"].fillna(outside)
+    stores["piece_id"] = stores["dong_id"] + "|" + stores["market_id"]
+    out = []
+    for bundle, bundle_stores in stores.groupby("bundle", sort=True):
+        rule = rules.get(bundle.split("-")[0])
+        subtypes = sorted(bundle_stores["ksic11"].unique())
+        weight_of = dict(zip(subtypes, _bundle_coefficients(rule, subtypes)))
+        scored = bundle_stores.assign(score=bundle_stores["ksic11"].map(weight_of))
+        pieces = scored.groupby(["region", "dong_id", "piece_id", "market_id"], as_index=False).agg(score=("score", "sum"), n_store=("score", "size"))
+        pieces["share_in_dong"] = pieces["score"] / pieces.groupby("dong_id")["score"].transform("sum")
+        out.append(pieces.assign(bundle=bundle).drop(columns="score"))
+    return pd.concat(out, ignore_index=True)
+
+
+def _region_bundle_table(rows: pd.DataFrame, bmap: pd.DataFrame, stores_b: pd.DataFrame) -> pd.DataFrame:
+    """지역 × 묶음의 7~12월 매출과 점포 수, 점포당 매출."""
+    r = rows.merge(bmap[["industry", "bundle"]], on="industry")
+    r = r[r["bundle"].ne("")]
+    sales = r.groupby(["region", "bundle"])["amount"].sum().rename("region_sales")
+    # 배분할 카드 업종이 없는 점포 묶음(예: 591 영화 제작사. 카드 영화/공연은 짝이 없어 뺌)은 쓰지 않는다
+    stores_b = stores_b[stores_b["bundle"].isin(set(bmap["bundle"]) - {""})]
+    counts = stores_b.groupby(["region", "bundle"]).size().rename("region_stores")
+    reg = pd.concat([sales, counts], axis=1).fillna(0).reset_index()
+    reg["per_store"] = reg["region_sales"] / reg["region_stores"].where(reg["region_stores"] > 0)
+    return reg
+
+
+def dong_composition(cfg: dict, rows: pd.DataFrame, bmap: pd.DataFrame, stores_b: pd.DataFrame, dong_stores: pd.DataFrame,
+                     dong_units_table: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """행정동 × 묶음의 몫과 추정 매출(7~12월 합계, 신한카드 결제 기준). 반환: (행정동 × 묶음 표, 지역 × 묶음 표). 13 노트북의 행정동 층과 15 노트북이 쓴다.
+    share = 지역 묶음 매출 가운데 이 행정동에 가는 비율 (dong_bundle_shares), share_h1 = 점포 수 비중 (비교용, 2026-10-11 전의 방식)."""
+    reg = _region_bundle_table(rows, bmap, stores_b)
+    stores_b = stores_b[stores_b["bundle"].isin(set(bmap["bundle"]) - {""})]
+    shares = dong_bundle_shares(cfg, rows, bmap, stores_b, dong_stores, dong_units_table)
+    comp = shares.merge(reg, on=["region", "bundle"], how="left")
+    comp = comp[comp["n_store"].gt(0) | comp["share"].gt(1e-9)]
+    comp["est_sales"] = comp["region_sales"] * comp["share"]
+    comp["share_h1"] = (comp["n_store"] / comp["region_stores"].where(comp["region_stores"] > 0)).fillna(0)
+    comp["est_sales_h1"] = comp["region_sales"] * comp["share_h1"]
+    return comp.reset_index(drop=True), reg
+
+
+def market_composition(cfg: dict, rows: pd.DataFrame, bmap: pd.DataFrame, stores_b: pd.DataFrame, mstores: pd.DataFrame,
+                       markets: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """상권 × 묶음 점포 수, 몫(share), 추정 매출(7~12월 합계, 신한카드 결제 기준). 반환: (상권 × 묶음 표, 지역 × 묶음 표).
+    몫 = Σ_행정동 (지역 → 행정동 몫 × 행정동 안 이 상권 조각의 몫). 상권 밖 점포의 몫은 어느 상권에도 가지 않는다.
+    share_h1·est_sales_h1 = 상권 점포 수 ÷ 지역 점포 수 (비교용, 2026-10-11 전의 방식)."""
+    snap = get(cfg, "market_area.main_snapshot")
+    dong_units_table, dong_stores = dong_units(cfg, stores_b)
+    reg = _region_bundle_table(rows, bmap, stores_b)
+    stores_b = stores_b[stores_b["bundle"].isin(set(bmap["bundle"]) - {""})]
+    dong_share = dong_bundle_shares(cfg, rows, bmap, stores_b, dong_stores, dong_units_table).rename(columns={"market_id": "dong_id", "share": "dong_share"})
+    pieces = piece_bundle_shares(cfg, stores_b, dong_stores, mstores)
+    outside = get(cfg, "allocation.gangnam_chuncheon")["outside_label"]
+    pieces = pieces[pieces["market_id"].ne(outside)].merge(dong_share[["dong_id", "bundle", "dong_share"]], on=["dong_id", "bundle"])
+    pieces["share"] = pieces["dong_share"] * pieces["share_in_dong"]
+    by_market = pieces.groupby(["market_id", "region", "bundle"], as_index=False).agg(share=("share", "sum"), n_store=("n_store", "sum"))
+    mk = markets[markets["snapshot"].eq(snap)][["market_id", "region"]]
+    comp = mk.merge(by_market, on=["market_id", "region"], how="left").merge(reg, on=["region", "bundle"], how="left")
+    comp = comp[comp["bundle"].notna()].copy()
+    comp["est_sales"] = comp["region_sales"] * comp["share"]
+    comp["share_h1"] = (comp["n_store"] / comp["region_stores"].where(comp["region_stores"] > 0)).fillna(0)
+    comp["est_sales_h1"] = comp["n_store"] * comp["per_store"].fillna(0)
+    method = dong_share.drop_duplicates(["region", "bundle"]).set_index(["region", "bundle"])["method"]
+    comp["method"] = [method.get((region, bundle)) for region, bundle in zip(comp["region"], comp["bundle"])]
+    return comp.reset_index(drop=True), reg
 
 
 def market_flow_ratio(cfg: dict, markets: pd.DataFrame, flow: pd.DataFrame) -> pd.DataFrame:
@@ -1742,7 +1810,7 @@ def market_age_weights(cfg: dict, rows: pd.DataFrame, bmap: pd.DataFrame, comp: 
 
 def market_rates(cfg: dict, W: pd.DataFrame, eff: pd.DataFrame, draws: dict | None, events: list[str]) -> pd.DataFrame:
     """상권 감소율(%) = Σ w × 묶음·연령 효과 ÷ Σ w (효과가 있는 칸만). 95% 구간은 추출값을 같은 가중치로 모음.
-    추출값이 없으면(draws = None. 팀 모형은 구간을 내지 않는다) 구간(lo, hi)은 빈 값이다.
+    추출값이 없으면(draws = None) 구간(lo, hi)은 빈 값이다.
     covered = 효과가 있는 가중치 비중 (상권 추정 매출 중 효과로 설명되는 비중)."""
     ci = get(cfg, "market_area.amount_range")["effect_ci"]
     lo_q, hi_q = (1 - ci) / 2 * 100, (1 + ci) / 2 * 100
@@ -1800,7 +1868,7 @@ def per_store_band(cfg: dict, stores: pd.DataFrame) -> tuple[tuple[float, float]
 def market_amounts(cfg: dict, comp: pd.DataFrame, R: pd.DataFrame, band: tuple[float, float], n_days: int,
                    event_days: pd.DataFrame) -> pd.DataFrame:
     """상권 이상기상일 하루 매출 변화(원) = 상권 추정 일평균 매출 × 감소율. 범위 = {감소율 구간} × {점포당 매출 변동 폭} 조합의 최소~최대.
-    감소율 구간이 빈 값이면(팀 모형) 범위는 점포당 매출 변동 폭에서만 나온다.
+    감소율 구간이 빈 값이면 범위는 점포당 매출 변동 폭에서만 나온다.
     기간 합계 = 하루 값 × 그 지역 이상기상일 수. 모두 추정, 신한카드 결제 기준, 상권에 배분할 수 있는 매출 기준."""
     daily = (comp.groupby(["market_id", "region"])["est_sales"].sum() / n_days).rename("est_daily").reset_index()
     A = R.merge(daily, on=["market_id", "region"]).merge(event_days, on=["region", "event"])
@@ -1814,14 +1882,14 @@ def market_amounts(cfg: dict, comp: pd.DataFrame, R: pd.DataFrame, band: tuple[f
 
 
 # ==============================================================================================================
-# 13-2. 팀 모형으로 내는 효과 (2026-10-13 태윤 지시: 그전의 주 모형 M3를 지우고 팀원의 모형으로 바꿈)
-#   팀 모형 = 08 노트북의 시나리오 효과와 같은 모델 (modeling.fit_effect_model: 칸별 다중선형회귀, 날씨 입력은 일최고기온과 log(1 + 일강수량)).
-#   칸 = 지역 × 공통 업종 17개 (공통 업종 하나 = KSIC 소분류 하나). 연령대와 95% 구간은 없다.
-#   계수를 꺼내 쓰지 않고, 팀 모델링의 시나리오 효과처럼 날씨 값만 바꿔 두 번 예측한 차이를 쓴다 (다른 모델로 바꿔도 같은 함수가 돈다).
-#   읽는 법은 그전과 같다: 이상기상일들의 log 차이를 평균한 뒤 %로 바꾼다.
+# 13-2. 팀 모형(업종별 HGAM)으로 내는 효과 (2026-10-13 M3를 지우고 팀원의 모형으로 바꿈, 2026-10-23 칸별 다중선형회귀를 업종별 HGAM으로 바꿈)
+#   팀 모형 = 08 노트북의 업종별 HGAM (modeling.fit_effect_models. 10개 지역으로 맞추고, 08 노트북이 계수와 부트스트랩 추출값을 저장한다).
+#   칸 = 지역 × 분석 업종(공통 업종 13개, 공통 업종 하나 = KSIC 소분류 하나). 효과는 강남·춘천 2025년 184일에서 읽는다. 연령대는 없다.
+#   계수를 꺼내 쓰지 않고, 날씨 값만 바꿔 두 번 예측한 차이를 쓴다. 이상기상일들의 log 차이를 평균한 뒤 %로 바꾼다.
 #     폭염일 = 예측(실제 기온) − 예측(기준 기온), 강수일 = 예측(실제 강수량) − 예측(0mm), 강한 비 = 강수일 효과에 더해지는 몫
-#   배분 묶음(KSIC 소분류. 종합 소매업은 세 묶음)은 묶음 이름의 소분류 코드로 공통 업종을 찾는다 (상권 배분 가중치 α와 같은 방식).
-#   팀 모형에 없는 것(고습도, 공통 업종 밖의 묶음)은 지어내지 않고 비워 둔다. 모든 결과는 탐색적이다
+#   95% 구간: 부트스트랩 추출값마다 같은 계산을 하고 2.5~97.5% 분위를 쓴다 (team_term_effect_draws)
+#   배분 묶음(KSIC 소분류. 종합 소매업은 세 묶음)은 묶음 이름의 소분류 코드로 공통 업종을 찾는다.
+#   팀 모형에 없는 것(고습도, 분석 업종 밖의 묶음)은 지어내지 않고 비워 둔다. 모든 결과는 탐색적이다
 # ==============================================================================================================
 TEAM_TERMS = ["heat", "rain", "rain_strong"]                # 팀 모형으로 낼 수 있는 이상기상 항 (고습도는 팀 모형의 입력에 없다)
 
@@ -1832,13 +1900,16 @@ def bundle_ksic(bundle: pd.Series) -> pd.Series:
 
 
 def team_effect_model(cfg: dict) -> dict:
-    """팀 모형을 강남·춘천 자료로 맞춘다 (08 노트북과 같은 호출). 반환: modeling.fit_effect_model의 결과."""
+    """08 노트북이 저장한 업종별 HGAM을 읽고, 효과를 읽을 강남·춘천 행(train)을 붙인다.
+    반환: {"model": modeling.HGAMByIndustry, "scaler": 빈 표(HGAM은 원래 단위), "train": 강남·춘천 2025년 행}."""
     table = modeling.load_table(cfg)
     dataset = modeling.dataset_names(cfg)[0]
-    fitted = modeling.fit_effect_model(table, cfg, dataset)
-    assert set(fitted["train"]["region"]) == set(get(cfg, "weather.stations")), "팀 공유 표의 첫 자료가 강남·춘천이 아니다"
-    assert fitted["train"].groupby("industry")["ksic_group"].nunique().eq(1).all()
-    return fitted
+    train = table[table["data"].eq(dataset)].reset_index(drop=True)
+    assert set(train["region"]) == set(get(cfg, "weather.stations")), "팀 공유 표의 첫 자료가 강남·춘천이 아니다"
+    assert train.groupby("industry")["ksic_group"].nunique().eq(1).all()
+    model = modeling.load_effect_models(cfg)
+    assert set(model.models) == set(train["industry"]), "저장한 HGAM의 업종이 분석 업종과 다르다. 08 노트북을 다시 돌리세요"
+    return {"model": model, "scaler": modeling.fit_scaler(train, []), "train": train}
 
 
 def team_predict(fitted: dict, rows: pd.DataFrame) -> np.ndarray:
@@ -1886,6 +1957,68 @@ def team_term_effects(cfg: dict, fitted: dict, t_ref: dict) -> pd.DataFrame:
     return pd.DataFrame(out)
 
 
+def team_term_effect_draws(cfg: dict, fitted: dict, t_ref: dict) -> pd.DataFrame:
+    """team_term_effects와 같은 효과를 부트스트랩 추출값마다 낸다 (08 노트북의 HGAM 계수 추출값).
+    반환: draw, region, industry, ksic_group, term, log_effect."""
+    rows = fitted["train"]
+    model = fitted["model"]
+    actual = model.weather_part(rows, all_draws=True)
+    heat_change = actual - model.weather_part(rows.assign(tmax_day=rows["region"].map(t_ref).astype(float)), all_draws=True)
+    rain_change = actual - model.weather_part(modeling.set_weather(rows, "rain_sum_day", 0.0), all_draws=True)
+    on_heat = rows["heat"].astype(bool).to_numpy()
+    on_rain = rows["rain"].astype(bool).to_numpy()
+    on_strong = on_rain & rows["rain_strong"].astype(bool).to_numpy()
+    n_draws = actual.shape[1]
+    out = []
+    for (region, industry, ksic_group), index in rows.groupby(["region", "industry", "ksic_group"], sort=False).indices.items():
+        key = {"region": region, "industry": industry, "ksic_group": str(ksic_group)}
+        heat_rows, rain_rows, strong_rows = index[on_heat[index]], index[on_rain[index]], index[on_strong[index]]
+        if len(heat_rows):
+            out.append(pd.DataFrame(key | {"draw": np.arange(n_draws), "term": "heat", "log_effect": heat_change[heat_rows].mean(axis=0)}))
+        if len(rain_rows):
+            rain_mean = rain_change[rain_rows].mean(axis=0)
+            out.append(pd.DataFrame(key | {"draw": np.arange(n_draws), "term": "rain", "log_effect": rain_mean}))
+            if len(strong_rows):
+                out.append(pd.DataFrame(key | {"draw": np.arange(n_draws), "term": "rain_strong",
+                                               "log_effect": rain_change[strong_rows].mean(axis=0) - rain_mean}))
+    return pd.concat(out, ignore_index=True)
+
+
+def team_read_at(cfg: dict, fitted: dict) -> pd.DataFrame:
+    """05 노트북의 검정과 같은 읽는 조건(hypotheses.continuous.read_at: 기온 30→35℃, 강수 0→10mm)에서 칸마다 HGAM의 효과(%).
+    같은 지역에서 날씨 값 하나만 바꾼 두 예측의 차이(나머지 날씨는 기온 25℃, 강수 0mm)라 날과 상관없다. 반환: region, industry, read, effect_pct."""
+    read_at = get(cfg, "hypotheses.continuous.read_at")
+    cells = fitted["train"][["region", "industry"]].drop_duplicates().reset_index(drop=True)
+    model = fitted["model"]
+    out = []
+    for read, column, value_from, value_to in [("temp", "tmax_day", read_at["temp"]["from"], read_at["temp"]["to"]),
+                                               ("rain", "rain_log", np.log1p(read_at["rain"]["from"]), np.log1p(read_at["rain"]["to"]))]:
+        rows_from = cells.assign(tmax_day=25.0, rain_log=0.0)
+        rows_to = rows_from.copy()
+        rows_from[column] = float(value_from)
+        rows_to[column] = float(value_to)
+        delta = model.weather_part(rows_to) - model.weather_part(rows_from)
+        out.append(cells.assign(read=read, effect_pct=np.expm1(delta) * 100))
+    return pd.concat(out, ignore_index=True)
+
+
+def team_bundle_age_effect_draws(rows: pd.DataFrame, bmap: pd.DataFrame, term_draws: pd.DataFrame, scen: dict) -> dict:
+    """묶음 × 연령 × 시나리오 효과(%)의 부트스트랩 추출값 {(지역, 묶음, 연령, 시나리오): [추출]} (team_bundle_age_effects와 같은 짝)."""
+    by_term = {key: group.sort_values("draw")["log_effect"].to_numpy()
+               for key, group in term_draws.groupby(["region", "ksic_group", "term"])}
+    sold = rows[rows["age"].isin(MARKET_AGES)].merge(bmap[["industry", "bundle"]], on="industry")
+    sold = sold[sold["bundle"].ne("")][["region", "bundle", "age"]].drop_duplicates()
+    out = {}
+    for cell in sold.itertuples(index=False):
+        ksic_group = cell.bundle.split("-")[0]
+        for name, terms in scen.items():
+            parts = [by_term.get((cell.region, ksic_group, term)) for term in terms]
+            if any(part is None for part in parts):
+                continue
+            out[(cell.region, cell.bundle, cell.age, name)] = np.expm1(np.sum(parts, axis=0)) * 100
+    return out
+
+
 def _team_scenario_pct(log_effect: dict, region: str, ksic_group: str, terms: list[str]):
     """시나리오(이상기상 항의 목록)의 효과(%): 항의 log 효과를 더해 %로 바꾼다. 항 하나라도 없으면 None."""
     values = [log_effect.get((region, ksic_group, term)) for term in terms]
@@ -1897,7 +2030,7 @@ def _team_scenario_pct(log_effect: dict, region: str, ksic_group: str, terms: li
 def team_bundle_age_effects(cfg: dict, rows: pd.DataFrame, bmap: pd.DataFrame, term_effects: pd.DataFrame, scen: dict) -> pd.DataFrame:
     """묶음 × 연령 × 시나리오 효과(%). 묶음의 KSIC 소분류로 공통 업종의 팀 모형 효과를 찾는다. 팀 모형에 연령대가 없어 모든 연령대에 같은 값을 둔다.
     scen: {이름: [이상기상 항]} (market_area.scenarios). 공통 업종에 없는 묶음과 항이 없는 시나리오는 줄을 두지 않는다.
-    반환: region, bundle, age, event, effect, ksic_group. 95% 구간에 쓰는 추출값은 없다."""
+    반환: region, bundle, age, event, effect, ksic_group. 95% 구간에 쓰는 추출값은 team_bundle_age_effect_draws."""
     log_effect = {(r.region, r.ksic_group, r.term): r.log_effect for r in term_effects.itertuples(index=False)}
     sold = rows[rows["age"].isin(MARKET_AGES)].merge(bmap[["industry", "bundle"]], on="industry")
     sold = sold[sold["bundle"].ne("")][["region", "bundle", "age"]].drop_duplicates().sort_values(["region", "bundle", "age"])
@@ -1911,11 +2044,28 @@ def team_bundle_age_effects(cfg: dict, rows: pd.DataFrame, bmap: pd.DataFrame, t
     return pd.DataFrame(out)
 
 
-def team_filter_effects(cfg: dict, rows: pd.DataFrame, bmap: pd.DataFrame, term_effects: pd.DataFrame, scen: dict, other: str) -> pd.DataFrame:
+def team_filter_effects(cfg: dict, rows: pd.DataFrame, bmap: pd.DataFrame, term_effects: pd.DataFrame, scen: dict, other: str,
+                        term_draws: pd.DataFrame | None = None) -> pd.DataFrame:
     """웹페이지 탭 1 필터용 지역 효과(%): 지역 × 웹 업종 묶음(전체 포함) × 연령대(전체 포함) × 시나리오.
-    묶음 = 그 묶음이 든 공통 업종의 팀 모형 효과. "전체" = 효과가 있는 묶음을 지역 매출로 가중 평균한 값 (coverage = 그 매출의 비중).
-    상권 추정에서 뺀 업종 묶음(other)과 공통 업종에 없는 묶음은 줄을 두지 않는다. 95% 구간(lo, hi)은 빈 값이다.
+    묶음 = 그 묶음이 든 공통 업종의 HGAM 효과. "전체" = 효과가 있는 묶음을 지역 매출로 가중 평균한 값 (coverage = 그 매출의 비중).
+    상권 추정에서 뺀 업종 묶음(other)과 분석 업종에 없는 묶음은 줄을 두지 않는다.
+    95% 구간(lo, hi)은 term_draws(부트스트랩 추출값)가 있으면 추출값마다 같은 계산을 한 분위, 없으면 빈 값이다.
     반환: region, group, age, event, effect, lo, hi, coverage."""
+    ci = get(cfg, "market_area.amount_range")["effect_ci"]
+    quantiles = [(1 - ci) / 2 * 100, (1 + ci) / 2 * 100]
+    by_term = None
+    if term_draws is not None:
+        by_term = {key: group.sort_values("draw")["log_effect"].to_numpy() for key, group in term_draws.groupby(["region", "ksic_group", "term"])}
+
+    def draws_of(region, ksic_group, terms):
+        if by_term is None:
+            return None
+        parts = [by_term.get((region, ksic_group, term)) for term in terms]
+        return None if any(part is None for part in parts) else np.expm1(np.sum(parts, axis=0)) * 100
+
+    def interval(values):
+        return (np.nan, np.nan) if values is None else tuple(np.percentile(values, quantiles))
+
     log_effect = {(r.region, r.ksic_group, r.term): r.log_effect for r in term_effects.itertuples(index=False)}
     sold = rows.merge(bmap[["industry", "bundle"]], on="industry")
     sold = sold[sold["bundle"].ne("")]
@@ -1928,12 +2078,17 @@ def team_filter_effects(cfg: dict, rows: pd.DataFrame, bmap: pd.DataFrame, term_
                 effects = {bundle: effect for bundle, effect in effects.items() if effect is not None}
                 if not effects:
                     continue
+                bundle_draws = {bundle: draws_of(region, bundle.split("-")[0], terms) for bundle in effects}
                 for bundle, effect in effects.items():
-                    out.append({"region": region, "group": bundle, "age": age, "event": name, "effect": effect, "lo": np.nan, "hi": np.nan,
+                    lo, hi = interval(bundle_draws[bundle])
+                    out.append({"region": region, "group": bundle, "age": age, "event": name, "effect": effect, "lo": lo, "hi": hi,
                                 "coverage": 1.0})
                 covered = sales[list(effects)]
+                weights = (covered / covered.sum()).to_numpy()
+                whole_draws = None if by_term is None else weights @ np.stack([bundle_draws[bundle] for bundle in covered.index])
+                lo, hi = interval(whole_draws)
                 out.append({"region": region, "group": "전체", "age": age, "event": name,
-                            "effect": float((covered * pd.Series(effects)).sum() / covered.sum()), "lo": np.nan, "hi": np.nan,
+                            "effect": float((covered * pd.Series(effects)).sum() / covered.sum()), "lo": lo, "hi": hi,
                             "coverage": float(covered.sum() / sales.sum())})
     table = pd.DataFrame(out)
     # 줄 순서: 지역 → 묶음("전체"가 먼저) → 연령대("전체"가 먼저) → 시나리오(설정에 적힌 순서)
@@ -1994,9 +2149,8 @@ RAIN_LEVELS = ["none", "rain", "rain_with_strong"]          # 웹페이지 강�
 
 
 def team_rain_levels(fitted: dict) -> dict:
-    """강수 단계마다 팀 모형에 넣는 log(1 + 일강수량): {지역: {단계: 값}}. none = 0, rain = 강수일의 평균,
-    rain_with_strong = 강한 비가 함께 온 강수일의 평균. 팀 모형의 강수 입력은 일강수량 하나라, 단계의 날에 실제로 온 비의 평균으로 읽는다
-    (team_term_effects의 강수일·강한 비 효과와 같은 날, 같은 평균). 그 단계의 날이 없는 지역은 그 단계가 없다."""
+    """강수 단계마다 그 단계의 날에 온 log(1 + 일강수량)의 평균: {지역: {단계: 값}} (13 노트북이 보여 주는 설명용 값. 계산에는 쓰지 않는다).
+    none = 0, rain = 강수일, rain_with_strong = 강한 비가 함께 온 강수일. 그 단계의 날이 없는 지역은 그 단계가 없다."""
     days = fitted["train"].drop_duplicates(["region", "date"])
     levels = {}
     for region, in_region in days.groupby("region"):
@@ -2010,35 +2164,63 @@ def team_rain_levels(fitted: dict) -> dict:
     return levels
 
 
-def team_curve_log_ratios(fitted: dict, temps: list[float], refs: dict) -> dict:
-    """기온 격자 × 강수 단계에서 팀 모형의 log 비율: {(지역, KSIC 소분류): {단계: 배열}}. 배열은 temps 길이 + 1 (마지막 = 기준 기온).
-    log 비율 = 예측(기온 t, 단계의 강수) − 예측(기준 기온, 0mm) 을 그 칸의 모든 날에서 평균한 값.
-    기온은 그 지역의 관측 범위(refs의 obs_min~obs_max) 안으로 자른다 (끝값에서 멈춤. 그전과 같은 규칙). 기준 기온은 자르지 않는다."""
+def _team_rain_level_parts(fitted: dict, all_draws: bool) -> dict:
+    """강수 단계마다 칸의 강수 효과(log): 그 단계의 날들에서 [예측(실제 강수량) − 예측(0mm)]의 평균. none = 0.
+    team_term_effects의 강수일·강한 비 효과와 같은 날, 같은 평균이다 (그래서 기준 기온에서의 강수 단계 효과 = 프리셋의 강수 효과).
+    반환: {(지역, KSIC 소분류): {단계: 값}}. all_draws면 값은 부트스트랩 추출값 배열."""
     rows = fitted["train"]
-    base_temp, levels = refs["base_temp"], team_rain_levels(fitted)
-    region_of_row = rows["region"]
-    baseline = team_predict(fitted, rows.assign(tmax_day=region_of_row.map(base_temp).astype(float), rain_sum_day=0.0, rain_log=0.0))
-    cell_keys = [rows["region"].to_numpy(), rows["ksic_group"].astype(str).to_numpy()]      # 칸 = 지역 × KSIC 소분류
+    model = fitted["model"]
+    change = model.weather_part(rows, all_draws=all_draws) - model.weather_part(modeling.set_weather(rows, "rain_sum_day", 0.0), all_draws=all_draws)
+    on_rain = rows["rain"].astype(bool).to_numpy()
+    on_strong = on_rain & rows["rain_strong"].astype(bool).to_numpy()
     out = {}
-    for level in RAIN_LEVELS:
-        rain_log = region_of_row.map({region: values.get(level, np.nan) for region, values in levels.items()}).astype(float)
-        columns = []
-        for position in range(len(temps) + 1):
-            if position < len(temps):
-                temp_of_region = {region: float(np.clip(temps[position], refs["obs_min"][region], refs["obs_max"][region])) for region in base_temp}
-            else:
-                temp_of_region = base_temp
-            changed = rows.assign(tmax_day=region_of_row.map(temp_of_region).astype(float), rain_log=rain_log, rain_sum_day=np.expm1(rain_log))
-            columns.append(team_predict(fitted, changed) - baseline)
-        by_cell = pd.DataFrame(np.column_stack(columns)).groupby(cell_keys, sort=False).mean()
-        for cell, values in by_cell.iterrows():
-            if np.isfinite(values.to_numpy()).all():                 # 그 단계의 날이 없는 지역은 빈 값이라 넣지 않는다
-                out.setdefault(cell, {})[level] = values.to_numpy(float)
+    for cell, index in rows.groupby([rows["region"], rows["ksic_group"].astype(str)], sort=False).indices.items():
+        parts = {"none": np.zeros(change.shape[1:])}
+        rain_rows, strong_rows = index[on_rain[index]], index[on_strong[index]]
+        if len(rain_rows):
+            parts["rain"] = change[rain_rows].mean(axis=0)
+        if len(strong_rows):
+            parts["rain_with_strong"] = change[strong_rows].mean(axis=0)
+        out[cell] = parts
+    return out
+
+
+def team_curve_log_ratios(fitted: dict, temps: list[float], refs: dict, all_draws: bool = False) -> dict:
+    """기온 격자 × 강수 단계에서 팀 모형의 log 비율: {(지역, KSIC 소분류): {단계: 배열}}. 배열은 temps 길이 + 1 (마지막 = 기준 기온).
+    HGAM은 기온 곡선과 강수 곡선을 더하는 꼴이라 log 비율 = 기온 부분 + 강수 부분이다.
+      기온 부분 = 예측(기온 t, 0mm) − 예측(기준 기온, 0mm). 기온은 그 지역의 관측 범위(refs의 obs_min~obs_max) 안으로 자른다 (끝값에서 멈춤).
+      강수 부분 = 그 단계의 날들에서 [예측(실제 강수량) − 예측(0mm)]의 평균 (_team_rain_level_parts)
+    all_draws면 08 노트북의 부트스트랩 추출값마다 낸다: 배열은 (temps 길이 + 1, 추출 수). 곡선 표의 95% 구간에 쓴다."""
+    rows = fitted["train"]
+    model = fitted["model"]
+    base_temp = refs["base_temp"]
+    region_of_row = rows["region"]
+    no_rain = {"rain_sum_day": 0.0, "rain_log": 0.0}
+    baseline = model.weather_part(rows.assign(tmax_day=region_of_row.map(base_temp).astype(float), **no_rain), all_draws=all_draws)
+    cell_keys = [rows["region"].to_numpy(), rows["ksic_group"].astype(str).to_numpy()]      # 칸 = 지역 × KSIC 소분류
+    temp_parts = []
+    for position in range(len(temps) + 1):
+        if position < len(temps):
+            temp_of_region = {region: float(np.clip(temps[position], refs["obs_min"][region], refs["obs_max"][region])) for region in base_temp}
+        else:
+            temp_of_region = base_temp
+        change = model.weather_part(rows.assign(tmax_day=region_of_row.map(temp_of_region).astype(float), **no_rain), all_draws=all_draws) - baseline
+        temp_parts.append(pd.DataFrame(change).groupby(cell_keys, sort=False).mean())
+    rain_parts = _team_rain_level_parts(fitted, all_draws)
+    out = {}
+    for cell in temp_parts[0].index:
+        temp_part = np.stack([one.loc[cell].to_numpy(float) for one in temp_parts])
+        if not all_draws:
+            temp_part = temp_part[:, 0]
+        for level in RAIN_LEVELS:
+            if level in rain_parts[cell]:
+                out.setdefault(cell, {})[level] = temp_part + rain_parts[cell][level]
     return out
 
 
 def _weighted_percent(arrays: list[np.ndarray], weights: list[float]) -> np.ndarray:
-    return (np.array(weights, float) / np.sum(weights)) @ np.stack(arrays)
+    """배열들의 가중 평균 (배열은 1차원이거나, 추출값 축이 붙은 2차원)."""
+    return np.tensordot(np.array(weights, float) / np.sum(weights), np.stack(arrays), axes=1)
 
 
 def team_direct_tables(cfg: dict, rows: pd.DataFrame, bmap: pd.DataFrame, log_ratios: dict, keys_ba: list) -> tuple[dict, dict]:
@@ -2065,18 +2247,24 @@ def team_direct_tables(cfg: dict, rows: pd.DataFrame, bmap: pd.DataFrame, log_ra
     return by_bundle_age, by_group
 
 
-def team_curve_tables(cfg: dict, direct_by_group: dict, refs: dict, n_days: int) -> tuple[pd.DataFrame, pd.DataFrame]:
+def team_curve_tables(cfg: dict, direct_by_group: dict, refs: dict, n_days: int,
+                      draws_by_group: dict | None = None) -> tuple[pd.DataFrame, pd.DataFrame]:
     """탭 3·4의 곡선 표와 요약을 그전과 같은 열로 만든다. direct_by_group = 곡선 격자에서 낸 team_direct_tables의 둘째 값.
-    곡선 표: region, group, temp, is_base, rain_level, ratio, lo, hi(빈 값), beyond_fit(관측 범위 밖), model_id.
-    요약: 강수일·강한 비·둘을 더한 효과(%)와 log 계수(beta_rain, beta_rain_strong), 관측 기온 범위. 95% 구간은 빈 값이다."""
+    draws_by_group = 같은 계산을 부트스트랩 추출값마다 한 값(team_curve_log_ratios(all_draws=True) → team_direct_tables). 있으면 95% 구간(lo, hi)을 낸다.
+    곡선 표: region, group, temp, is_base, rain_level, ratio, lo, hi(비율, 추출값이 없으면 빈 값), beyond_fit(관측 범위 밖), model_id.
+    요약: 강수일·강한 비·둘을 더한 효과(%)와 log 계수(beta_rain, beta_rain_strong), 관측 기온 범위."""
     grid = refs["curve_grid"]
+    ci = get(cfg, "market_area.amount_range")["effect_ci"]
+    quantiles = [(1 - ci) / 2 * 100, (1 + ci) / 2 * 100]
     table, summary = [], []
     for (region, group), by_level in direct_by_group.items():
         temps = np.r_[grid, refs["base_temp"][region]]
         for level, percent in by_level.items():
+            draws = None if draws_by_group is None else draws_by_group.get((region, group), {}).get(level)
             for position, temp in enumerate(temps):
+                lo, hi = (np.nan, np.nan) if draws is None else np.percentile(draws[position], quantiles)
                 table.append({"region": region, "group": group, "temp": float(temp), "is_base": position == len(grid), "rain_level": level,
-                              "ratio": 1.0 + percent[position] / 100, "lo": np.nan, "hi": np.nan,
+                              "ratio": 1.0 + percent[position] / 100, "lo": 1.0 + lo / 100, "hi": 1.0 + hi / 100,
                               "beyond_fit": bool(temp < refs["obs_min"][region] or temp > refs["obs_max"][region]),
                               "model_id": get(cfg, "web.model_id")})
         one = {"region": region, "group": group, "n": n_days, "tmin": refs["obs_min"][region], "tmax": refs["obs_max"][region]}
@@ -2086,6 +2274,15 @@ def team_curve_tables(cfg: dict, direct_by_group: dict, refs: dict, n_days: int)
         if "rain" in at_base and "rain_with_strong" in at_base:
             extra = np.log1p(at_base["rain_with_strong"] / 100) - np.log1p(at_base["rain"] / 100)
             one.update({"rain_with_strong_pct": at_base["rain_with_strong"], "beta_rain_strong": float(extra), "rain_strong_pct": float(np.expm1(extra) * 100)})
+        group_draws = {} if draws_by_group is None else draws_by_group.get((region, group), {})
+        base_draws = {level: values[-1] for level, values in group_draws.items()}           # 기준 기온에서의 강수 단계 효과(%)의 추출값
+        if "rain" in base_draws and "rain" in at_base:
+            one["rain_lo"], one["rain_hi"] = np.percentile(base_draws["rain"], quantiles)
+        if "rain_with_strong" in base_draws and "rain_with_strong" in at_base:
+            one["rain_with_strong_lo"], one["rain_with_strong_hi"] = np.percentile(base_draws["rain_with_strong"], quantiles)
+            if "rain" in base_draws:
+                extra_draws = np.expm1(np.log1p(base_draws["rain_with_strong"] / 100) - np.log1p(base_draws["rain"] / 100)) * 100
+                one["rain_strong_lo"], one["rain_strong_hi"] = np.percentile(extra_draws, quantiles)
         summary.append(one)
     return pd.DataFrame(table), pd.DataFrame(summary)
 
@@ -2625,12 +2822,13 @@ def read_response_cards(cfg: dict, groups: list[str]) -> list[dict]:
 
 def web_extra(cfg: dict, log=print, direct_tables: dict | None = None) -> dict:
     """웹페이지에 필요한 계산을 모두 한다 (13 노트북). 앞 노트북 결과(13)와 전처리 결과, 팀 공유 표를 읽는다.
-    1) 팀 모형을 12 노트북과 같은 호출로 다시 맞춰 묶음 × 연령 효과를 만든다 (12 노트북이 저장한 bundle_age_effects.csv와 같아야 함)
-    2) 행정동 층: 구성, 연령 가중, 취약도, 시나리오 금액
+    1) 08 노트북이 저장한 HGAM을 읽어 12 노트북과 같은 계산으로 묶음 × 연령 효과와 그 부트스트랩 추출값을 만든다
+       (12 노트북이 저장한 bundle_age_effects.csv와 같아야 함)
+    2) 행정동 층: 구성(새 배분 규칙, 12·15 노트북과 같은 함수), 연령 가중, 취약도, 시나리오 금액
     3) 상권 정의마다와 행정동의 단위 × 묶음 프리셋
-    4) 직접 조정 효과 (탭 1·2): 기온 격자 × 강수 단계에서 팀 모형의 효과 (프리셋과 같은 기준 기온)
-    5) 곡선 표 (탭 3·4): 곡선 격자에서 지역 × 웹 업종 묶음의 팀 모형 효과
-    4)·5)가 실패하면 그 필드만 더미로 채운다. 팀 모형은 95% 구간을 내지 않아 구간은 모두 빈 값이다.
+    4) 직접 조정 효과 (탭 1·2): 기온 격자 × 강수 단계에서 HGAM의 효과 (프리셋과 같은 기준 기온)
+    5) 곡선 표 (탭 3·4): 곡선 격자에서 지역 × 웹 업종 묶음의 HGAM 효과
+    4)·5)가 실패하면 그 필드만 더미로 채운다. 취약도·프리셋·곡선 표의 95% 구간은 부트스트랩에서 내고, 직접 조정의 구간은 빈 값이다.
     direct_tables = {"direct_ba", "direct_grp", "curves", "curve_summary"} 중 준 것은 계산 대신 그 값을 쓴다 (web/DATA_CONTRACT.md)"""
     started = time.time()
     cal = calendar_build(cfg)
@@ -2643,10 +2841,11 @@ def web_extra(cfg: dict, log=print, direct_tables: dict | None = None) -> dict:
     t_ref = heat_reference(cfg, dx, cal)
     scen = get(cfg, "market_area.scenarios")
     ev_vul = get(cfg, "market_area.vulnerability")["events"]
-    # 1) 팀 모형과 묶음 × 연령 효과 (12 노트북과 같은 계산)
+    # 1) 팀 모형(HGAM)과 묶음 × 연령 효과 (12 노트북과 같은 계산)
     fitted = team_effect_model(cfg)
     term_effects = team_term_effects(cfg, fitted, t_ref)
     E = team_bundle_age_effects(cfg, rows, bmap, term_effects, scen)
+    E_draws = team_bundle_age_effect_draws(rows, bmap, team_term_effect_draws(cfg, fitted, t_ref), scen)
     log(f"  팀 모형과 묶음 × 연령 효과: {len(E)}행, {time.time() - started:.0f}초")
     # 공통 재료: 금액 폭, 시나리오별 이상기상일 수
     consts = json.loads(rpath("market", "constants.json").read_text(encoding="utf-8"))
@@ -2654,21 +2853,21 @@ def web_extra(cfg: dict, log=print, direct_tables: dict | None = None) -> dict:
     ed = pd.concat([dx[evs].gt(0).all(axis=1).groupby(dx["region"]).sum().rename("n_event_days").reset_index().assign(event=name)
                     for name, evs in scen.items()], ignore_index=True)
     n_days = len(cal)
-    # 2) 행정동 층 (12 노트북의 상권 추정과 같은 함수, 단위만 행정동)
+    # 2) 행정동 층 (12 노트북의 상권 추정과 같은 규칙. 지역 → 행정동 몫은 15 노트북과 같은 함수)
     mk_d, ms_d = dong_units(cfg, stores)
-    comp_d, reg_d = market_composition(cfg, rows, bmap, sb, ms_d, mk_d)
+    comp_d, reg_d = dong_composition(cfg, rows, bmap, sb, ms_d, mk_d)
     fr_d = market_flow_ratio(cfg, mk_d, processed("flow_age"))
     W_d = market_age_weights(cfg, rows, bmap, comp_d, fr_d)
-    V_d = market_rates(cfg, W_d, E, None, ev_vul)
-    RS_d = market_rates(cfg, W_d, E, None, list(scen))
+    V_d = market_rates(cfg, W_d, E, E_draws, ev_vul)
+    RS_d = market_rates(cfg, W_d, E, E_draws, list(scen))
     A_d = market_amounts(cfg, comp_d, RS_d, band, n_days, ed)
     log(f"  행정동 층: 행정동 {len(mk_d)}개, {time.time() - started:.0f}초")
     # 3) 단위 × 묶음 프리셋 (상권 정의마다 12 노트북 결과의 구성·연령 가중 + 행정동)
     ub = {}
     for key, dfn in market_definitions(cfg).items():
         T = market_set_tables(cfg, key, dfn["main"])
-        ub[key] = unit_bundle_rates(cfg, T["age_weights"], E, None, list(scen), T["composition"], band, n_days)
-    ub["dong"] = unit_bundle_rates(cfg, W_d, E, None, list(scen), comp_d, band, n_days)
+        ub[key] = unit_bundle_rates(cfg, T["age_weights"], E, E_draws, list(scen), T["composition"], band, n_days)
+    ub["dong"] = unit_bundle_rates(cfg, W_d, E, E_draws, list(scen), comp_d, band, n_days)
     log(f"  단위 × 묶음 프리셋: {sum(len(v) for v in ub.values())}행, {time.time() - started:.0f}초")
     refs = web_direct_refs(cfg, dx, cal, Wx)
     ext = direct_tables or {}
@@ -2694,7 +2893,8 @@ def web_extra(cfg: dict, log=print, direct_tables: dict | None = None) -> dict:
     else:
         try:
             _, curve_by_group = team_direct_tables(cfg, rows, bmap, team_curve_log_ratios(fitted, refs["curve_grid"], refs), keys_ba)
-            CT, CS = team_curve_tables(cfg, curve_by_group, refs, n_days)
+            _, curve_draws_by_group = team_direct_tables(cfg, rows, bmap, team_curve_log_ratios(fitted, refs["curve_grid"], refs, all_draws=True), keys_ba)
+            CT, CS = team_curve_tables(cfg, curve_by_group, refs, n_days, curve_draws_by_group)
         except Exception as e:
             log(f"  곡선 표를 만들지 못해 더미로 채움: {type(e).__name__}: {e}")
             CT, CS = make_dummy_curves(cfg, regions, groups, refs)

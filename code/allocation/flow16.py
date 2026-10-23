@@ -13,7 +13,7 @@
   - flow16_hour_profile.parquet   시 × 달 × 시각 × 내외국인: 인구수 합                          (시간대 모양)
   - flow16_age_profile.parquet    시 × 달 × 내외국인: 성별·5세 구간별 인구수 합                    (연령 모양)
   - flow16_dong_month.parquet     시 × 행정동 × 달: 날 수, 인구수 합                            (행정동코드 대조)
-  - flow16_main_long.parquet      배분 검증 시(settings.md allocation_alpha.gyeonggi_validation.cities)의 주 분석 기간: 행정동 × 날 × 시각 × 내외국인 × 성별·5세 구간
+  - flow16_main_long.parquet      배분 검증 시(settings.md allocation.gyeonggi_validation.cities)의 주 분석 기간: 행정동 × 날 × 시각 × 내외국인 × 성별·5세 구간
 """
 import argparse
 import io

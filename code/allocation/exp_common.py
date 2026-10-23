@@ -1,6 +1,6 @@
-"""상권 배분 가중치(α)를 구하는 스크립트들의 공통 도구: 경기 검증 자료를 만드는 규칙과 결과 폴더.
+"""경기 배분 자료를 만드는 스크립트들(flow16·card_dong·stage2_build·build_inputs)의 공통 도구: 경기 검증 자료를 만드는 규칙과 결과 폴더.
 
-- 정의값은 모두 settings.md에서 읽는다(code/common.py). 경기 검증 자료의 규칙은 allocation_alpha.gyeonggi_validation 절이다
+- 정의값은 모두 settings.md에서 읽는다(code/common.py). 경기 검증 자료의 규칙은 allocation.gyeonggi_validation 절이다
   (2026-10-11 전에는 experiments/model_compare/experiment_settings.md에 있었다).
 - 결과는 dataset/results/allocation/ 아래에 쓴다(git에 올리지 않음).
 """
@@ -16,9 +16,9 @@ import common  # noqa: E402
 
 
 def load_exp() -> dict:
-    """경기 검증 자료를 만드는 규칙 (settings.md allocation_alpha.gyeonggi_validation).
+    """경기 검증 자료를 만드는 규칙 (settings.md allocation.gyeonggi_validation).
     스크립트들이 쓰던 모양(allocation, flow, store_ksic11, store_snapshot)으로 돌려준다."""
-    rules = common.get(common.load(), "allocation_alpha.gyeonggi_validation")
+    rules = common.get(common.load(), "allocation.gyeonggi_validation")
     return {"allocation": {key: rules[key] for key in ("cities", "dong_crosswalk", "city_start_month")},
             "flow": rules["flow"], "store_ksic11": rules["store_ksic11"], "store_snapshot": rules["store_snapshot"]}
 

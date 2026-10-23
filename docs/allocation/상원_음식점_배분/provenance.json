@@ -1,0 +1,53 @@
+{
+  "prepared": "2026-10-22",
+  "original_experiment": "2026-10-14",
+  "python": "3.14.6",
+  "packages": {
+    "numpy": "2.5.1",
+    "pandas": "3.0.5",
+    "scipy": "1.18.0",
+    "pyarrow": "25.0.0"
+  },
+  "sources": [
+    {
+      "source_relative_to_V3": "common_dong_sales_flow\\공통_행정동_날짜_업종.parquet",
+      "bytes": 6449587,
+      "sha256": "c215e18b9044d5d38d64faa4bee0ffdc10940a96f1d521af17ce795201b94e23"
+    },
+    {
+      "source_relative_to_V3": "상권배분_고정지역_추가탐색_20261014\\점포행정동코드_공간대조.parquet",
+      "bytes": 610144,
+      "sha256": "a5d8f2365d6360e116d7f6bb628dfaebc5d8f3c89c4d56dc6774917b524143e2"
+    },
+    {
+      "source_relative_to_V3": "flow_allocation_pilot\\gg_dong_monthly_weekday.parquet",
+      "bytes": 89290,
+      "sha256": "8d15a3ab470851aea464b8eb5d6e1c3ce64db051d8b76b55a7eed1367188ed0c"
+    },
+    {
+      "source_relative_to_V3": "flow_allocation_pilot\\gg_dong_monthly_hour.parquet",
+      "bytes": 323243,
+      "sha256": "caa27e38b71b7ae678a073f6655e6fecf98a6c815e1efabd28c6d14f8b37f80d"
+    },
+    {
+      "source_relative_to_V3": "flow_allocation_pilot\\gg_dong_monthly_sex_age.parquet",
+      "bytes": 172704,
+      "sha256": "5b8e67d17b6c1d82d49a1763111ab48d415003eb1e2c01dd8a59843fae1c0d51"
+    },
+    {
+      "source_relative_to_V3": "food_flow_transfer_final_20261012.py",
+      "bytes": 13376,
+      "sha256": "1fb8e2f03f65c7fe20a4fa1c14beff67fc429532960cf6dd3753d3579bce1638"
+    },
+    {
+      "source_relative_to_V3": "flow_transform_90min_20261014.py",
+      "bytes": 14208,
+      "sha256": "fff02f56de9b2ac4862293cfcef7a07bd3d923e78e0f45b1c4f74b8854873b94"
+    },
+    {
+      "source_relative_to_V3": "search_temporal_shape_flow_20261014.py",
+      "bytes": 4076,
+      "sha256": "2ae6dad695170a2792309f7908583a2a192b7949b70d465936385b1147487174"
+    }
+  ]
+}

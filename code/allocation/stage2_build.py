@@ -1,4 +1,4 @@
-"""경기 검증용 표 만들기: 배분 검증에 쓰는 표를 승인된 규칙(settings.md allocation_alpha.gyeonggi_validation, docs/allocation/decisions.md D1~D4)으로 만든다.
+"""경기 검증용 표 만들기: 배분 검증에 쓰는 표를 승인된 규칙(settings.md allocation.gyeonggi_validation, docs/allocation/decisions.md D1~D4)으로 만든다.
 
     conda activate 26bigcontest
     python code/allocation/stage2_build.py      (flow16.py, card_dong.py 다음에. 약 1분)
@@ -134,7 +134,7 @@ print(f"유동인구: {len(fl):,}행. 쓰는 모든 시·날에서 행정동이 
 tl = lambda x: str(x).replace("~", "\\~")
 doc = f"""# 데이터 사전: 배분 검증에 쓰는 표 (Stage 2)
 
-만든 것: `code/allocation/stage2_build.py` ({pd.Timestamp.now():%Y-%m-%d %H:%M}). 규칙은 `settings.md`의 `allocation_alpha.gyeonggi_validation`, 정한 이유는 `decisions.md`.
+만든 것: `code/allocation/stage2_build.py` ({pd.Timestamp.now():%Y-%m-%d %H:%M}). 규칙은 `settings.md`의 `allocation.gyeonggi_validation`, 정한 이유는 `decisions.md`.
 카드 값이 들어 있어 git에 올리지 않습니다.
 
 - 시: {', '.join(ALLOC)} (배분 검증 9개 시)

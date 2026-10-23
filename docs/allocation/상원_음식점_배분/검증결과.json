@@ -1,0 +1,62 @@
+{
+  "checks": [
+    {
+      "mode": "verified_refit",
+      "method": "기존요일보정",
+      "rows": 2378,
+      "max_prediction_difference_won": 0.0,
+      "WAPE": 0.2654344174956375
+    },
+    {
+      "mode": "verified_refit",
+      "method": "유동변환통합선택",
+      "rows": 2378,
+      "max_prediction_difference_won": 0.0,
+      "WAPE": 0.26053782863929686
+    },
+    {
+      "mode": "verified_refit",
+      "method": "유동완전제외",
+      "rows": 2378,
+      "max_prediction_difference_won": 0.0,
+      "WAPE": 0.2760388270779376
+    },
+    {
+      "mode": "verified_refit",
+      "method": "지수범위확장변환",
+      "rows": 2378,
+      "max_prediction_difference_won": 0.0,
+      "WAPE": 0.24207167142785843
+    },
+    {
+      "mode": "verified_frozen",
+      "method": "기존요일보정",
+      "rows": 2378,
+      "max_prediction_difference_won": 0.0,
+      "WAPE": 0.2654344174956375
+    },
+    {
+      "mode": "verified_frozen",
+      "method": "유동변환통합선택",
+      "rows": 2378,
+      "max_prediction_difference_won": 0.0,
+      "WAPE": 0.26053782863929686
+    },
+    {
+      "mode": "verified_frozen",
+      "method": "유동완전제외",
+      "rows": 2378,
+      "max_prediction_difference_won": 0.0,
+      "WAPE": 0.2760388270779376
+    },
+    {
+      "mode": "verified_frozen",
+      "method": "지수범위확장변환",
+      "rows": 2378,
+      "max_prediction_difference_won": 0.0,
+      "WAPE": 0.24207167142785843
+    }
+  ],
+  "same_rows_and_actuals": true,
+  "target_history_used_for_fit": false
+}

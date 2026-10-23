@@ -1,12 +1,12 @@
 """공통 도구: 설정 읽기와 검사, 파일 위치, 전처리 결과 읽기, 분석 결과 저장.
 
-이 프로젝트의 파이썬 파일은 네 개입니다.
+이 프로젝트의 파이썬 파일은 다섯 개입니다.
 - common.py     (이 파일) 설정(settings.md)을 읽고 검사하며, 파일을 읽고 저장하는 도구
 - preprocess.py 공식 데이터셋(dataset/raw)을 분석 입력(dataset/processed)으로 바꾸는 전처리 전부
-- analysis.py   분석 노트북(notebooks/01~13, 5단계 판)이 부르는 분석 함수
-- modeling.py   팀 모델링(노트북 08·09·10): 팀 공유 표로 모델을 비교하는 함수 (팀의 R 코드를 옮긴 것)
-(따로 돌리는 스크립트 폴더: team_tables/ 팀 공유 표, allocation/ 상권 배분 가중치 α, pair_region/ 짝 지역 재학습,
- allocation_retest/ 상권 배분 다시 실험)
+- analysis.py   분석 노트북(notebooks/01~15)이 부르는 분석 함수
+- modeling.py   팀 모델링(노트북 08·09·10): 업종별 HGAM(팀 모형)과 비교 모델 (팀의 R 코드를 옮긴 것)
+- support.py    지원 대상 선정과 대응(노트북 14)·예산 배분(노트북 15): 피해 규모의 구간·순피해·기대피해, 쿠폰·장기 대응, 경기 백테스트, 지역 → 행정동 → 상권 배정
+(따로 돌리는 스크립트 폴더: team_tables/ 팀 공유 표, allocation/ 시·구 매출을 행정동·상권으로 나누는 규칙을 경기에서 배우고 시험)
 
 원칙
 - 정의값(폭염 기준, 공휴일, 결측 처리 등)은 모두 settings.md 한 곳에 있습니다. 코드에는 정의값을 두지 않습니다.
@@ -130,7 +130,7 @@ SCHEMA = {
     "hypotheses.continuous.skipped": _u(kind=MAP),
     "subway.stations": _u(kind=MAP), "subway.lines": _u(kind=MAP),
     "warnings.target": _u(kind=MAP), "warnings.types": _u(),
-    "market_area.main_snapshot": _u(), "market_area.allocation": _u(["store_count_within_bundle", "store_and_flow_alpha"]),
+    "market_area.main_snapshot": _u(), "market_area.allocation": _u(["dong_then_market_piece"]),
     "market_area.no_store_card_industries": _u(), "market_area.split_bundles": _u(kind=MAP), "market_area.vulnerability": _u(kind=MAP),
     "market_area.amount_range": _u(kind=MAP), "market_area.scenarios": _u(kind=MAP),
     "flow.table": _u(["flow_age_pop"]), "flow.dedup": _u(["drop_exact_duplicate_rows"]), "flow.overlay": _u(["point_in_market"]), "flow.age_correction": _u(["card_by_bundle_times_flow_ratio"]),
@@ -154,45 +154,27 @@ SCHEMA = {
     "web.date_view.play_ms": _u(), "web.date_view.play_speeds": _u(kind=MAP), "web.date_view.play_spans": _u(),
     "web.dong.simplify_m": _u(), "web.response_cards": _u(), "web.dummy": _u(kind=MAP),
     "web.market_names": _u(kind=MAP), "web.stations.merge_same_name_m": _u(),
-    # 팀 모델링 (노트북 08·09·10, code/modeling.py). 2026-10-11 팀의 R 코드를 옮기면서 추가
-    "modeling.table": _u(), "modeling.team_results_dir": _u(), "modeling.team_holdout_reference": _u(),
+    # 팀 모델링 (노트북 08·09·10, code/modeling.py). 2026-10-11 팀의 R 코드를 옮기면서 추가, 2026-10-23 업종별 HGAM으로 바꿈
+    "modeling.table": _u(), "modeling.excluded_industries": _u(), "modeling.datasets": _u(),
+    "modeling.team_results_dir": _u(), "modeling.team_holdout_reference": _u(),
     "modeling.target": _u(["log1p_amount"]),
     "modeling.trend_origin": _u(kind=MAP), "modeling.inputs.categorical": _u(), "modeling.inputs.binary": _u(),
     "modeling.inputs.binary_with_chuseok_days": _u(), "modeling.inputs.calendar_continuous": _u(),
     "modeling.inputs.weather_continuous": _u(), "modeling.scaling": _u(["zscore_train_only"]),
     "modeling.cv.n_folds": _u(), "modeling.cv.seed": _u(), "modeling.cv.unit": _u(["date"]),
-    "modeling.cv.rng": _u(["r_mersenne_twister_runif"]), "modeling.cv.strata": _u(kind=MAP),
+    "modeling.cv.rng": _u(["r_mersenne_twister_runif"]), "modeling.cv.strata": _u(),
     "modeling.xgboost.n_rounds": _u(), "modeling.xgboost.params": _u(kind=MAP),
     "modeling.lightgbm.n_rounds": _u(), "modeling.lightgbm.params": _u(kind=MAP),
-    "modeling.n_threads": _u(), "modeling.wape_goal": _u(), "modeling.holdout_dataset": _u(), "modeling.scenarios": _u(),
-    "modeling.scenario_support.temp_window": _u(), "modeling.scenario_support.rain_log_window": _u(),
-    "modeling.scenario_support.min_days": _u(), "modeling.scenario_support.min_weeks": _u(),
-    # 상권 배분 가중치 α (code/allocation/, 12·13 노트북). 2026-10-11에 experiments/의 실험 설정을 합침
-    "allocation_alpha.gyeonggi_validation": _u(kind=MAP), "allocation_alpha.alpha": _u(kind=MAP),
-    "allocation_alpha.flow_share": _u(kind=MAP), "allocation_alpha.gangnam_chuncheon": _u(kind=MAP),
-    "allocation_alpha.unit_share": _u(["sales_weighted_period_mean"]),
-    "allocation_alpha.bundles_without_alpha": _u(["store_share_only"]),
-    # 짝 지역 재학습 (code/pair_region/). 2026-10-11 랩미팅 뒤 추가. 노트북은 읽지 않는다
-    "pair_region.targets": _u(), "pair_region.gyeonggi_years": _u(),
-    "pair_region.candidates.extra_cities": _u(kind=MAP), "pair_region.candidates.excluded_cities": _r(MAP),
-    "pair_region.candidates.max_station_km": _u(), "pair_region.candidates.max_missing_hour_share": _u(),
-    "pair_region.candidates.units": _u(), "pair_region.candidates.require_all_industries": _u([True]),
-    "pair_region.split.test_share": _u(), "pair_region.split.n_folds": _u(), "pair_region.split.seed": _u(),
-    "pair_region.split.strata": _u([["month"]]),
-    "pair_region.search.top_singles": _u(), "pair_region.search.max_partners": _u(), "pair_region.search.min_gain_in_se": _u(),
-    "pair_region.search.no_overlap": _u([True]), "pair_region.search.recheck_fold_seeds": _u(),
-    "pair_region.search.noise_seeds": _u(),
-    "pair_region.tuning.n_trials": _u(), "pair_region.tuning.seed": _u(), "pair_region.tuning.n_threads": _u(),
-    "pair_region.tuning.n_trees": _u(kind=MAP), "pair_region.tuning.fixed": _u(kind=MAP), "pair_region.tuning.space": _u(kind=MAP),
-    "pair_region.industry_sets": _u(kind=MAP),
-    # 상권 배분 다시 실험 (code/allocation_retest/). 2026-10-12 추가. 노트북은 읽지 않는다
-    "allocation_retest.day_types": _u(kind=MAP), "allocation_retest.age_groups": _u(),
-    "allocation_retest.extreme.percentile": _u(), "allocation_retest.extreme.min_days": _u(),
-    "allocation_retest.extra_industry_sets": _u(kind=MAP),
-    "allocation_retest.pair_regions.extended_top": _u(), "allocation_retest.pair_regions.eval_year": _u(),
-    "allocation_retest.store_weights.big_store_names": _u(kind=MAP), "allocation_retest.store_weights.building_size_bins": _u(),
-    "allocation_retest.store_weights.min_stores_per_kind": _u(),
-    "allocation_retest.store_weights.fit": _u(["nonnegative_least_squares"]), "allocation_retest.store_weights.min_weight_ratio": _u(),
+    "modeling.n_threads": _u(), "modeling.wape_goal": _u(), "modeling.holdout_dataset": _u(),
+    "modeling.hgam": _u(kind=MAP),
+    # 시·구 매출을 행정동과 상권으로 나누기 (code/allocation/, 12·13·15 노트북). 2026-10-23에 상권 배분 가중치 α(allocation_alpha 절)를 바꿈
+    "allocation.gyeonggi_validation": _u(kind=MAP), "allocation.learn": _u(kind=MAP), "allocation.candidates": _u(kind=MAP),
+    "allocation.reference_method": _u(), "allocation.counterpart_regions": _u(kind=MAP),
+    "allocation.gangnam_chuncheon": _u(kind=MAP),
+    # 지원 대상 선정과 대응 (노트북 14, code/support.py). 2026-10-14 추가. 안쪽 키는 support.py가 이름으로 읽는다
+    "support.effects": _u(kind=MAP), "support.net_damage": _u(kind=MAP), "support.climatology": _u(kind=MAP),
+    "support.coupon": _u(kind=MAP), "support.closure": _u(kind=MAP),
+    "support.priority": _u(kind=MAP), "support.backtest": _u(kind=MAP), "support.heat_scenario_b": _u(kind=MAP), "support.prevention": _u(kind=MAP), "support.budget": _u(kind=MAP),
 }
 _PATS = [(p.split("."), s) for p, s in SCHEMA.items()]
 
