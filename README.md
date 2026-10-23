@@ -29,7 +29,7 @@
 │   ├── raw/                   원자료 01~16 (올리지 않음) + README_dataset.txt, MANIFEST.csv, 출처표.csv
 │   ├── processed/             전처리 결과 (올리지 않음)
 │   └── results/               노트북 결과 (올리지 않음. 09_예측_성능의 겹 표 fold_table.csv만 올림)
-├── web/                       웹페이지 (index.html, app.js, style.css, vendor/). data/data.js는 올리지 않음
+├── web/                       웹페이지 (index.html, app.js, style.css, vendor/, data/data.js). data.js는 노트북 13이 만들고, 심사용 배포를 위해 함께 올림
 └── docs/
     ├── A3_부가_데이터_항목.md
     ├── team_modeling/         노트북이 대조에 읽는 팀원 R 결과
