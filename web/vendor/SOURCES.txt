@@ -1,7 +1,4 @@
 # 파일	bytes	sha256	내려받은 주소 (2026-10-01)
-maplibre-gl/maplibre-gl.js	803086	be9633c4d870e26fb37f1cfe5c5a77181667114003ea16207ac7850d8da8add1	https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js
-maplibre-gl/maplibre-gl.css	65534	576b085fdd9487a65a19215328c1e086c07ce5bf6da09b666b3806d3d008dae9	https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css
-maplibre-gl/LICENSE.txt	5984	ee5fc05a0677eaf69601d2c7db0d9ecd6cc27c3abc1d0733bc9ed34707cf8ef2	https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/LICENSE.txt
 echarts/echarts.min.js	1030855	e84270bd0cd5bdf60fefc26d00c2a391cb2e81f4d26a7a9ee16185a54773a3cf	https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js
 echarts/LICENSE	11990	634293835b43a6dd2094fa39182a3d9a6b9ca43b7fdb9ac354e8037af2a3093a	https://cdn.jsdelivr.net/npm/echarts@5.5.1/LICENSE
 echarts/NOTICE	168	fa99ac3af859d0e13166906dc53a73ad34a08898da7e8ae83407275496e9e30c	https://cdn.jsdelivr.net/npm/echarts@5.5.1/NOTICE

@@ -2295,190 +2295,101 @@ def team_market_daily(cfg: dict, rows: pd.DataFrame, bmap: pd.DataFrame, comp: p
     return region_line.merge(cal[["day_idx", "date"]], on="day_idx"), market_line.merge(cal[["day_idx", "date"]], on="day_idx")
 
 
-RAIN_LEVELS = ["none", "rain", "rain_with_strong"]          # 웹페이지 강수 격자의 세 단계 (web.direct.rain_to_terms)
-
-
-def team_rain_levels(fitted: dict) -> dict:
+def team_weather_curves(fitted: dict, variable: str, values: list[float], refs: dict, all_draws: bool = False) -> dict:
     """
-    강수 단계마다 그 단계의 날에 온 log(1 + 일강수량)의 평균을 냄 (09 노트북이 보여 주는 설명용 값, 계산에는 쓰지 않음)
-    입력: fitted 팀 모형 dict(train = 강남·춘천 날 × 업종 × 지역 행)
-    출력: dict {지역: {단계: log(1 + mm) 평균}} — none = 0, rain = 강수일, rain_with_strong = 강한 비가 함께 온 강수일 (그 날이 없으면 단계 없음)
+    날씨 값 하나만 바꾼 팀 모형의 log 비율을 칸마다 냄 (일최고기온 곡선 또는 일강수량 곡선)
+    입력: fitted 팀 모형 dict(train = 강남·춘천 날 × 업종 × 지역 행) / variable "tmax_day"(일최고기온 ℃) 또는 "rain_sum_day"(일강수량 mm) /
+       values 격자 값 목록(℃ 또는 mm) / refs 기준값(web_weather_refs: base_temp·obs_min·obs_max ℃, rain_obs_max mm) /
+       all_draws 04 노트북의 부트스트랩 추출값마다 낼지(곡선의 95% 구간용)
+    출력: dict {(지역, KSIC 소분류): 배열} — 배열 (len(values),), all_draws면 (len(values), 추출 수). 값은 log(1 + 매출) 차이
+       (기온 = 예측(그 기온, 0mm) − 예측(기준 기온, 0mm), 일강수량 = 예측(기준 기온, 그 강수량) − 예측(기준 기온, 0mm))
     알고리즘
-    1. 지역 × 날마다 한 행만 남김
-    2. 지역마다 강수일·강한 비 온 강수일의 rain_log 평균을 냄
+    1. 칸(지역 × 업종)마다 한 행만 남김 (날씨 몫은 지역·업종·일최고기온·log(1 + 일강수량)으로만 정해짐)
+    2. 기준 조건(지역의 기준 기온, 0mm)의 날씨 몫을 냄
+    3. 격자 값마다 그 지역의 2025년 관측 범위로 자른 값(기온 obs_min~obs_max, 일강수량 0~rain_obs_max. 끝값에서 멈춤)을 넣고 기준을 뺌
+    4. HGAM은 기온 곡선과 강수 곡선을 더하는 꼴이라, 두 곡선을 따로 내고 화면에서 log 비율을 더함
     """
-    days = fitted["train"].drop_duplicates(["region", "date"])
-    levels = {}
-    for region, in_region in days.groupby("region"):
-        on_rain_day = in_region["rain"].astype(bool)
-        on_strong_rain_day = on_rain_day & in_region["rain_strong"].astype(bool)
-        levels[region] = {"none": 0.0}
-        if on_rain_day.any():
-            levels[region]["rain"] = float(in_region.loc[on_rain_day, "rain_log"].mean())
-        if on_strong_rain_day.any():
-            levels[region]["rain_with_strong"] = float(in_region.loc[on_strong_rain_day, "rain_log"].mean())
-    return levels
-
-
-def _team_rain_level_parts(fitted: dict, all_draws: bool) -> dict:
-    """
-    칸(지역 × KSIC 소분류)마다 강수 단계별 강수 효과(log)를 냄
-    입력: fitted 팀 모형 dict(train = 강남·춘천 날 × 업종 × 지역 행) / all_draws 부트스트랩 추출값마다 낼지
-    출력: dict {(지역, KSIC 소분류): {단계: 값}} — 값은 log 차이 수, all_draws면 배열 (추출 수,). none = 0
-    알고리즘
-    1. 행마다 날씨 몫 차이 = 예측(실제 강수량) − 예측(0mm)을 계산함
-    2. 칸마다 강수일 평균 → rain, 강한 비 온 강수일 평균 → rain_with_strong
-    3. team_term_effects의 강수일·강한 비와 같은 날·같은 평균이라, 기준 기온에서의 강수 단계 효과 = 프리셋의 강수 효과
-    4. 그 단계의 날이 없으면 단계를 두지 않음
-    """
-    rows = fitted["train"]
+    assert variable in ("tmax_day", "rain_sum_day"), variable
     model = fitted["model"]
-    change = model.weather_part(rows, all_draws=all_draws) - model.weather_part(modeling.set_weather(rows, "rain_sum_day", 0.0), all_draws=all_draws)
-    on_rain = rows["rain"].astype(bool).to_numpy()
-    on_strong = on_rain & rows["rain_strong"].astype(bool).to_numpy()
-    out = {}
-    for cell, index in rows.groupby([rows["region"], rows["ksic_group"].astype(str)], sort=False).indices.items():
-        parts = {"none": np.zeros(change.shape[1:])}
-        rain_rows, strong_rows = index[on_rain[index]], index[on_strong[index]]
-        if len(rain_rows):
-            parts["rain"] = change[rain_rows].mean(axis=0)
-        if len(strong_rows):
-            parts["rain_with_strong"] = change[strong_rows].mean(axis=0)
-        out[cell] = parts
-    return out
-
-
-def team_curve_log_ratios(fitted: dict, temps: list[float], refs: dict, all_draws: bool = False) -> dict:
-    """
-    기온 격자 × 강수 단계에서 팀 모형의 log 비율을 칸마다 냄
-    입력: fitted 팀 모형 dict(train = 강남·춘천 날 × 업종 × 지역 행) / temps 기온 격자(℃) 목록 / refs 기준값(web_direct_refs: base_temp, obs_min, obs_max) /
-       all_draws 04 노트북의 부트스트랩 추출값마다 낼지(곡선 표의 95% 구간용)
-    출력: dict {(지역, KSIC 소분류): {단계: 배열}} — 배열 (len(temps) + 1,), 마지막 = 기준 기온. all_draws면 (len(temps) + 1, 추출 수). 값은 log 비율
-    알고리즘
-    1. 기준(기준 기온, 강수 0mm)의 날씨 몫을 계산함
-    2. 격자 기온마다 그 지역의 관측 범위(obs_min~obs_max)로 자른 기온(끝값에서 멈춤), 강수 0mm로 날씨 몫을 계산하고 기준을 뺀 뒤 칸마다 평균 → 기온 부분
-    3. _team_rain_level_parts로 강수 단계별 강수 부분을 냄
-    4. HGAM은 기온 곡선과 강수 곡선을 더하는 꼴이라 log 비율 = 기온 부분 + 강수 부분 (그 단계가 있는 칸만)
-    """
-    rows = fitted["train"]
-    model = fitted["model"]
-    base_temp = refs["base_temp"]
-    region_of_row = rows["region"]
-    no_rain = {"rain_sum_day": 0.0, "rain_log": 0.0}
-    baseline = model.weather_part(rows.assign(tmax_day=region_of_row.map(base_temp).astype(float), **no_rain), all_draws=all_draws)
-    cell_keys = [rows["region"].to_numpy(), rows["ksic_group"].astype(str).to_numpy()]      # 칸 = 지역 × KSIC 소분류
-    temp_parts = []
-    for position in range(len(temps) + 1):
-        if position < len(temps):
-            temp_of_region = {region: float(np.clip(temps[position], refs["obs_min"][region], refs["obs_max"][region])) for region in base_temp}
+    # 1) 칸마다 한 행
+    cells = fitted["train"].drop_duplicates(["region", "industry"]).reset_index(drop=True)
+    region_of_cell = cells["region"]
+    # 2) 기준 조건의 날씨 몫
+    reference = cells.assign(tmax_day=region_of_cell.map(refs["base_temp"]).astype(float), rain_sum_day=0.0, rain_log=0.0)
+    reference_part = model.weather_part(reference, all_draws=all_draws)
+    # 3) 격자 값마다 관측 범위로 자른 값을 넣은 날씨 몫 − 기준
+    changes = []
+    for value in values:
+        if variable == "tmax_day":
+            lowest = region_of_cell.map(refs["obs_min"]).to_numpy(float)
+            highest = region_of_cell.map(refs["obs_max"]).to_numpy(float)
+            at_value = reference.assign(tmax_day=np.clip(float(value), lowest, highest))
         else:
-            temp_of_region = base_temp
-        change = model.weather_part(rows.assign(tmax_day=region_of_row.map(temp_of_region).astype(float), **no_rain), all_draws=all_draws) - baseline
-        temp_parts.append(pd.DataFrame(change).groupby(cell_keys, sort=False).mean())
-    rain_parts = _team_rain_level_parts(fitted, all_draws)
-    out = {}
-    for cell in temp_parts[0].index:
-        temp_part = np.stack([one.loc[cell].to_numpy(float) for one in temp_parts])
-        if not all_draws:
-            temp_part = temp_part[:, 0]
-        for level in RAIN_LEVELS:
-            if level in rain_parts[cell]:
-                out.setdefault(cell, {})[level] = temp_part + rain_parts[cell][level]
-    return out
+            rain = np.minimum(float(value), region_of_cell.map(refs["rain_obs_max"]).to_numpy(float))
+            at_value = reference.assign(rain_sum_day=rain, rain_log=np.log1p(rain))
+        changes.append(model.weather_part(at_value, all_draws=all_draws) - reference_part)
+    stacked = np.stack(changes)                                  # [격자 값, 칸] 또는 [격자 값, 칸, 추출]
+    cell_keys = zip(cells["region"], cells["ksic_group"].astype(str))
+    return {key: stacked[:, position] for position, key in enumerate(cell_keys)}
 
 
-def _weighted_percent(arrays: list[np.ndarray], weights: list[float]) -> np.ndarray:
+def team_group_curves(rows: pd.DataFrame, bmap: pd.DataFrame, cell_curves: dict) -> dict:
     """
-    배열들을 가중 평균함
-    입력: arrays 같은 모양의 배열 목록(1차원 또는 추출값 축이 붙은 2차원, 효과 %) / weights 가중치 목록(매출 원)
-    출력: 배열 (arrays 하나와 같은 모양)
+    칸 곡선을 웹 업종 묶음과 지역 "전체"로 펼침
+    입력: rows 카드 행 / bmap 카드 업종 → 묶음 / cell_curves 칸별 log 비율(team_weather_curves, {(지역, 소분류): 배열})
+    출력: dict {(지역, 웹 업종 묶음 또는 "전체"): 배열} — 배열 모양은 cell_curves와 같음, 값은 log 비율
     알고리즘
-    1. 가중치를 합 1로 맞추고 배열을 쌓아 가중 합을 냄
+    1. 지역 × 묶음 매출(원, 7~12월 합)을 모음
+    2. 묶음 = 그 묶음이 든 분석 업종(KSIC 소분류)의 값 (분석 업종 밖 묶음과 상권 추정 제외 업종은 넣지 않음, 화면은 추정 불가)
+    3. 지역 "전체" = log(Σ 묶음 매출 × exp(log 비율) ÷ Σ 묶음 매출) (값이 있는 묶음만. 효과(%)를 매출로 가중 평균한 것과 같음)
     """
-    return np.tensordot(np.array(weights, float) / np.sum(weights), np.stack(arrays), axes=1)
-
-
-def team_direct_tables(cfg: dict, rows: pd.DataFrame, bmap: pd.DataFrame, log_ratios: dict, keys_ba: list) -> tuple[dict, dict]:
-    """
-    직접 조정 효과(%)를 묶음 × 연령대와 지역 × 웹 업종 묶음으로 펼침
-    입력: cfg 설정 / rows 카드 행 / bmap 카드 업종 → 묶음 / log_ratios 칸별 log 비율(team_curve_log_ratios, {(지역, 소분류): {단계: 배열}}) /
-       keys_ba (지역, 묶음, 연령대) 키 목록
-    출력: (dict {(지역, 묶음, 연령대): {단계: 효과 % 배열}}, dict {(지역, 웹 업종 묶음 또는 "전체"): {단계: 효과 % 배열}}) — 배열 모양은 log_ratios와 같음
-    알고리즘
-    1. log 비율을 (exp − 1) × 100으로 바꿈
-    2. 묶음 × 연령대 = 그 묶음이 든 공통 업종의 값 (모든 연령대에 같은 값)
-    3. 지역 × 묶음 매출(원)을 모으고 값이 있는 묶음을 그대로 넣음
-    4. 지역 "전체" = 단계마다 값이 있는 묶음을 매출로 가중 평균함
-    5. 공통 업종에 없는 묶음과 상권 추정 제외 업종 묶음은 넣지 않음 (화면은 추정 불가로 둠)
-    """
-    percent = {cell: {level: np.expm1(values) * 100 for level, values in by_level.items()} for cell, by_level in log_ratios.items()}
-    by_bundle_age = {key: percent[(key[0], key[1].split("-")[0])] for key in keys_ba if (key[0], key[1].split("-")[0]) in percent}
     sold = rows.merge(bmap[["industry", "bundle"]], on="industry")
     sales = sold[sold["bundle"].ne("")].groupby(["region", "bundle"])["amount"].sum().astype(float)
-    by_group = {}
+    out = {}
     for region, in_region in sales.groupby(level="region"):
-        with_effect = {bundle: amount for (_, bundle), amount in in_region.items() if (region, bundle.split("-")[0]) in percent}
-        for bundle in with_effect:
-            by_group[(region, bundle)] = percent[(region, bundle.split("-")[0])]
-        whole = {}
-        for level in RAIN_LEVELS:
-            having = [bundle for bundle in with_effect if level in percent[(region, bundle.split("-")[0])]]
-            if having:
-                whole[level] = _weighted_percent([percent[(region, bundle.split("-")[0])][level] for bundle in having],
-                                                 [with_effect[bundle] for bundle in having])
-        if whole:
-            by_group[(region, WEB_ALL)] = whole
-    return by_bundle_age, by_group
+        with_curve = {bundle: amount for (_, bundle), amount in in_region.items() if (region, bundle.split("-")[0]) in cell_curves}
+        for bundle in with_curve:
+            out[(region, bundle)] = cell_curves[(region, bundle.split("-")[0])]
+        if with_curve:
+            weights = np.array(list(with_curve.values())) / sum(with_curve.values())
+            ratios = np.stack([np.exp(out[(region, bundle)]) for bundle in with_curve])      # [묶음, 격자 값(, 추출)]
+            out[(region, WEB_ALL)] = np.log(np.tensordot(weights, ratios, axes=1))
+    return out
 
 
-def team_curve_tables(cfg: dict, direct_by_group: dict, refs: dict, n_days: int,
-                      draws_by_group: dict | None = None) -> tuple[pd.DataFrame, pd.DataFrame]:
+def team_curve_table(cfg: dict, group_curves: dict, group_draws: dict | None, variable: str, values: list[float],
+                     refs: dict) -> pd.DataFrame:
     """
-    탭 3·4의 곡선 표와 강수 효과 요약을 만듦
-    입력: cfg 설정(market_area.amount_range.effect_ci, web.model_id) / direct_by_group 곡선 격자에서 낸 지역 × 웹 업종 묶음 효과(team_direct_tables의 둘째 값, %) /
-       refs 기준값(curve_grid, base_temp, obs_min, obs_max) / n_days 기간 날 수 /
-       draws_by_group 같은 계산을 추출값마다 한 값(team_curve_log_ratios(all_draws=True) → team_direct_tables, 있으면 95% 구간을 냄)
-    출력: (곡선 표 (지역 × 묶음 × 강수 단계 × 기온 행) — region, group, temp(℃), is_base, rain_level, ratio(1 + 효과/100), lo·hi(비율, 추출값이 없으면 빈 값),
-       beyond_fit(관측 범위 밖), model_id, 요약 표 (지역 × 묶음 행) — n, tmin·tmax(관측 범위 ℃), rain_pct·rain_with_strong_pct·rain_strong_pct(%),
-       beta_rain·beta_rain_strong(log), 각 %의 _lo·_hi)
+    곡선 표를 만듦 (웹페이지 탭 1~4가 쓰는 지역 × 웹 업종 묶음의 일최고기온·일강수량 반응)
+    입력: cfg 설정(market_area.amount_range.effect_ci, web.model_id) / group_curves 지역 × 묶음 log 비율(team_group_curves) /
+       group_draws 같은 계산을 추출값마다 한 값(None이면 구간 없음) / variable "tmax_day" 또는 "rain_sum_day" / values 격자 값(℃ 또는 mm) /
+       refs 기준값(obs_min·obs_max ℃, rain_obs_max mm)
+    출력: 표 (지역 × 묶음 × 격자 값 행) — region, group, variable("temp"·"rain"), x(℃ 또는 mm), log_ratio, ratio(exp(log_ratio)),
+       lo·hi(비율의 95% 구간, 추출값이 없으면 빈 값), beyond_fit(2025년 관측 범위 밖이라 값이 끝값에서 멈춤), model_id
     알고리즘
-    1. 지역 × 묶음 × 단계마다 곡선 격자 + 기준 기온의 효과를 비율로 바꾸고, 추출값이 있으면 분위로 구간을 냄
-    2. 관측 기온 범위 밖이면 beyond_fit으로 표시함
-    3. 기준 기온에서의 강수일 효과와 log 계수, 강한 비가 더하는 몫(log 차이)과 그 %를 요약에 적음
-    4. 추출값이 있으면 같은 값들의 95% 구간을 요약에 붙임
+    1. 지역 × 묶음 × 격자 값마다 log 비율과 비율을 적음
+    2. 추출값이 있으면 비율의 분위로 구간을 냄
+    3. 관측 범위 밖(기온 obs_min 미만·obs_max 초과, 일강수량 rain_obs_max 초과)이면 beyond_fit으로 표시함
     """
-    grid = refs["curve_grid"]
     ci = get(cfg, "market_area.amount_range")["effect_ci"]
     quantiles = [(1 - ci) / 2 * 100, (1 + ci) / 2 * 100]
-    table, summary = [], []
-    for (region, group), by_level in direct_by_group.items():
-        temps = np.r_[grid, refs["base_temp"][region]]
-        for level, percent in by_level.items():
-            draws = None if draws_by_group is None else draws_by_group.get((region, group), {}).get(level)
-            for position, temp in enumerate(temps):
-                lo, hi = (np.nan, np.nan) if draws is None else np.percentile(draws[position], quantiles)
-                table.append({"region": region, "group": group, "temp": float(temp), "is_base": position == len(grid), "rain_level": level,
-                              "ratio": 1.0 + percent[position] / 100, "lo": 1.0 + lo / 100, "hi": 1.0 + hi / 100,
-                              "beyond_fit": bool(temp < refs["obs_min"][region] or temp > refs["obs_max"][region]),
-                              "model_id": get(cfg, "web.model_id")})
-        one = {"region": region, "group": group, "n": n_days, "tmin": refs["obs_min"][region], "tmax": refs["obs_max"][region]}
-        at_base = {level: float(percent[-1]) for level, percent in by_level.items()}      # 기준 기온에서의 강수 단계 효과(%)
-        if "rain" in at_base:
-            one.update({"rain_pct": at_base["rain"], "beta_rain": float(np.log1p(at_base["rain"] / 100))})
-        if "rain" in at_base and "rain_with_strong" in at_base:
-            extra = np.log1p(at_base["rain_with_strong"] / 100) - np.log1p(at_base["rain"] / 100)
-            one.update({"rain_with_strong_pct": at_base["rain_with_strong"], "beta_rain_strong": float(extra), "rain_strong_pct": float(np.expm1(extra) * 100)})
-        group_draws = {} if draws_by_group is None else draws_by_group.get((region, group), {})
-        base_draws = {level: values[-1] for level, values in group_draws.items()}           # 기준 기온에서의 강수 단계 효과(%)의 추출값
-        if "rain" in base_draws and "rain" in at_base:
-            one["rain_lo"], one["rain_hi"] = np.percentile(base_draws["rain"], quantiles)
-        if "rain_with_strong" in base_draws and "rain_with_strong" in at_base:
-            one["rain_with_strong_lo"], one["rain_with_strong_hi"] = np.percentile(base_draws["rain_with_strong"], quantiles)
-            if "rain" in base_draws:
-                extra_draws = np.expm1(np.log1p(base_draws["rain_with_strong"] / 100) - np.log1p(base_draws["rain"] / 100)) * 100
-                one["rain_strong_lo"], one["rain_strong_hi"] = np.percentile(extra_draws, quantiles)
-        summary.append(one)
-    return pd.DataFrame(table), pd.DataFrame(summary)
+    name = "temp" if variable == "tmax_day" else "rain"
+    table = []
+    for (region, group), log_ratio in group_curves.items():
+        draws = None if group_draws is None else group_draws.get((region, group))
+        for position, value in enumerate(values):
+            if draws is None:
+                low, high = np.nan, np.nan
+            else:
+                low, high = np.percentile(np.exp(draws[position]), quantiles)
+            if variable == "tmax_day":
+                beyond = value < refs["obs_min"][region] or value > refs["obs_max"][region]
+            else:
+                beyond = value > refs["rain_obs_max"][region]
+            table.append({"region": region, "group": group, "variable": name, "x": float(value),
+                          "log_ratio": float(log_ratio[position]), "ratio": float(np.exp(log_ratio[position])), "lo": low, "hi": high,
+                          "beyond_fit": bool(beyond), "model_id": get(cfg, "web.model_id")})
+    return pd.DataFrame(table)
 
 
 # ==============================================================================================================
@@ -2679,77 +2590,96 @@ def _web_unit_bundle(ub: pd.DataFrame) -> dict:
     return out
 
 
-def _web_direct(cfg: dict, X: dict, cshare: pd.DataFrame) -> tuple[dict, dict]:
+def _web_curves(cfg: dict, X: dict) -> dict:
     """
-    직접 조정 효과와 곡선 표를 웹 모양으로 바꿈
-    입력: cfg 설정(web.direct, web.model_id, model.gam.heat_effect_reference, web.record_presets) /
-       X web_extra 결과(direct_refs, direct_ba, direct_grp, curves, curve_summary, dummy_fields) / cshare 지역 × 묶음 × 연령 카드 비중(c)
-    출력: (direct dict — grid, rain_grid, rain_level, rain_days_ge, base_temp, obs_max, obs_min, rules, records, model_id,
-       ba[지역][묶음][연령]·grp[지역][묶음] = 강수 격자 값마다 [기온 격자 + 기준 기온(마지막) 효과 %] (단계가 없으면 null), cshare[지역][묶음][연령](연령 가중 = k × cshare),
-       curves dict — grid, base_temp, obs_max, lr[지역][묶음](곡선 격자 log 비율, 강수 없음), band[지역][묶음]([비율, 하한, 상한] × 곡선 격자),
-       beta(강수 log 계수), summ(강수 효과 %·구간, 관측 범위, 날 수), model_id)
+    곡선 표를 웹 모양으로 바꿈 (탭 1·2·4의 날씨 조작과 탭 3의 반응 곡선)
+    입력: cfg 설정(web.direct, web.record_presets, web.model_id, model.gam.heat_effect_reference) / X web_extra 결과(weather_refs, curves, dummy_fields)
+    출력: dict — temp_grid(℃)·rain_grid(mm) 격자, base_temp·obs_min·obs_max(지역 → ℃)·rain_obs_max(지역 → mm) 기준값,
+       temp·rain = {lr[지역][묶음](격자마다 log 비율), band[지역][묶음]([하한, 상한] 비율 × 격자, 구간이 없으면 null)},
+       temp_slider_step(℃)·rain_slider_step(mm) 슬라이더 간격, rules, records(2026년 기록), model_id
     알고리즘
-    1. 강수 격자의 단계마다 효과 배열을 소수 4자리로 줄여 묶음 × 연령과 지역 묶음 사전을 만듦 (추정 불가 칸은 키 없음)
-    2. 카드 연령 비중을 지역 → 묶음 → 연령 사전으로 만듦
-    3. 기준값과 규칙, 프리셋 기록, 모형 이름(더미면 "dummy")을 붙여 direct를 만듦
-    4. 곡선 표의 강수 없음 줄에서 기온 순 log 비율과 [비율, 하한, 상한]을 모음 (격자가 refs와 같은지 확인)
-    5. 요약 표에서 강수 log 계수와 강수 효과 요약을 모아 curves를 만듦
+    1. 곡선 표를 변수(일최고기온·일강수량) × 지역 × 묶음으로 나눠 격자 순서의 log 비율과 구간을 모음 (격자가 기준값의 격자와 같은지 확인)
+    2. 기준값·규칙·기록 프리셋·모형 이름(더미면 "dummy")을 붙임
     """
-    refs = X["direct_refs"]
-    rl = refs["rain_level"]
-    r4 = lambda a: [None if not np.isfinite(v) else round(float(v), 4) for v in a]
-    ex = lambda d: [r4(d[lev]) if lev in d else None for lev in rl]
-    ba, grp = {}, {}
-    for (reg, b, a), d in X["direct_ba"].items():
-        ba.setdefault(reg, {}).setdefault(b, {})[a] = ex(d)
-    for (reg, g), d in X["direct_grp"].items():
-        grp.setdefault(reg, {})[g] = ex(d)
-    cs = {}
-    for r in cshare.itertuples(index=False):
-        cs.setdefault(r.region, {}).setdefault(r.bundle, {})[r.age] = round(float(r.c), 6)
+    refs = X["weather_refs"]
+    table = X["curves"]
+    round5 = lambda v: None if pd.isna(v) else round(float(v), 5)
+    out = {"temp_grid": refs["temp_grid"], "rain_grid": refs["rain_grid"], "base_temp": refs["base_temp"], "obs_min": refs["obs_min"],
+           "obs_max": refs["obs_max"], "rain_obs_max": refs["rain_obs_max"]}
+    for name, grid_key in (("temp", "temp_grid"), ("rain", "rain_grid")):
+        log_ratios, bands = {}, {}
+        for (region, group), rows in table[table["variable"].eq(name)].groupby(["region", "group"], sort=False):
+            rows = rows.sort_values("x")
+            assert np.allclose(rows["x"].to_numpy(), refs[grid_key]), (name, region, group)
+            log_ratios.setdefault(region, {})[group] = [round5(v) for v in rows["log_ratio"]]
+            bands.setdefault(region, {})[group] = [[round5(low), round5(high)] for low, high in zip(rows["lo"], rows["hi"])]
+        out[name] = {"lr": log_ratios, "band": bands}
     d = get(cfg, "web.direct")
-    mid_d = DUMMY_ID if "direct" in X["dummy_fields"] else get(cfg, "web.model_id")
-    direct = {"grid": refs["grid"], "rain_grid": refs["rain_grid"], "rain_level": rl, "rain_days_ge": refs["rain_days_ge"],
-              "base_temp": refs["base_temp"], "obs_max": refs["obs_max"], "obs_min": refs["obs_min"],
-              "rules": {"base_temp": d["base_temp"], "heat_effect_reference": get(cfg, "model.gam.heat_effect_reference"), "unit": d["unit"],
-                        "weights": d["weights"], "rain_to_terms": d["rain_to_terms"], "rain_rare_mmh": d["rain_rare_mmh"],
-                        "curve_heat_term": d["curve_heat_term"]},
-              "records": get(cfg, "web.record_presets"), "ba": ba, "grp": grp, "cshare": cs, "model_id": mid_d}
-    CT, CS = X["curves"], X["curve_summary"]
-    r5 = lambda v: None if pd.isna(v) else round(float(v), 5)
-    lr, bandd = {}, {}
-    for (reg, g), q in CT[CT["rain_level"].eq("none")].groupby(["region", "group"], sort=False):
-        q = q[~q["is_base"]].sort_values("temp")
-        assert np.allclose(q["temp"].to_numpy(), refs["curve_grid"])
-        lr.setdefault(reg, {})[g] = [r5(np.log(v)) for v in q["ratio"]]
-        bandd.setdefault(reg, {})[g] = [[r5(a), r5(b), r5(c)] for a, b, c in zip(q["ratio"], q["lo"], q["hi"])]
-    beta, summ = {}, {}
-    for s in CS.to_dict("records"):
-        beta.setdefault(s["region"], {})[s["group"]] = {e: r5(s.get(f"beta_{e}", np.nan)) for e in ("rain", "rain_strong")}
-        dd = {e: [r5(s.get(f"{e}_pct", np.nan)), r5(s.get(f"{e}_lo", np.nan)), r5(s.get(f"{e}_hi", np.nan))]
-              for e in ("rain", "rain_strong", "rain_with_strong")}
-        dd.update({"fit_range": [s.get("tmin"), s.get("tmax")], "n": s.get("n")})
-        summ.setdefault(s["region"], {})[s["group"]] = dd
-    mid = sorted(CT["model_id"].unique())
-    curves = {"grid": refs["curve_grid"], "base_temp": refs["base_temp"], "obs_max": refs["obs_max"], "lr": lr, "band": bandd,
-              "beta": beta, "summ": summ, "model_id": mid[0] if len(mid) == 1 else mid}
-    return direct, curves
+    out["temp_slider_step"] = d["temp_slider_step"]
+    out["rain_slider_step"] = d["rain_grid"]["step"]
+    out["rules"] = {"base_temp": d["base_temp"], "heat_effect_reference": get(cfg, "model.gam.heat_effect_reference"), "unit": d["unit"],
+                    "weights": d["weights"], "curve_heat_term": d["curve_heat_term"]}
+    out["records"] = get(cfg, "web.record_presets")
+    out["model_id"] = DUMMY_ID if "curves" in X["dummy_fields"] else get(cfg, "web.model_id")
+    return out
+
+
+def _web_dong_pieces(cfg: dict, pieces: pd.DataFrame, dong_markets: pd.DataFrame, markets: pd.DataFrame) -> dict:
+    """
+    행정동마다 그 안의 상권 조각 목록을 웹 모양으로 만듦 (탭 1·4의 행정동 확대 화면)
+    입력: cfg 설정(market_area.crs, web.map.min_piece_m2) / pieces 조각 × 묶음 몫(dong_piece_shares) / dong_markets 행정동 단위 표(geometry_wkt) /
+       markets 상권 표(main 상권 정의, geometry_wkt)
+    출력: dict {행정동 id: [{market_id, label, area_m2, n_store(조각 안 묶음 점포 수), lon·lat(조각 대표점 경위도), share{묶음: 지역 묶음 매출 중 몫}}]} — 상권 라벨 순
+    알고리즘
+    1. 같은 지역의 행정동 경계와 상권 경계가 min_piece_m2 이상 겹치는 조각과, 점포로 몫을 낸 조각(pieces)을 모음
+    2. 조각(경계의 겹침, 겹침이 없으면 상권)의 대표점을 경위도로 바꿈 (화면이 라벨을 놓는 곳)
+    3. 조각 몫을 붙임 (점포가 없는 조각은 몫이 비어 있음)
+    """
+    from shapely import wkt as shapely_wkt
+    min_area = get(cfg, "web.map")["min_piece_m2"]
+    crs = get(cfg, "market_area.crs")
+    dong_shapes = {row.market_id: (row.region, shapely_wkt.loads(row.geometry_wkt)) for row in dong_markets.itertuples(index=False)}
+    market_shapes = {row.market_id: (row.region, shapely_wkt.loads(row.geometry_wkt)) for row in markets.itertuples(index=False)}
+    share_of = {key: dict(zip(rows["bundle"], rows["share"])) for key, rows in pieces.groupby(["dong_id", "market_id"])}
+    stores_of = pieces.groupby(["dong_id", "market_id"])["n_store"].sum().to_dict()
+    # 1) 겹치는 조각 + 점포로 몫을 낸 조각
+    keys = set(share_of)
+    for dong_id, (dong_region, dong_shape) in dong_shapes.items():
+        for market_id, (market_region, market_shape) in market_shapes.items():
+            if market_region == dong_region and dong_shape.intersection(market_shape).area >= min_area:
+                keys.add((dong_id, market_id))
+    # 2) 대표점
+    found = []
+    for dong_id, market_id in sorted(keys, key=lambda key: (key[0], int(key[1].split("_")[-1]))):
+        overlap = dong_shapes[dong_id][1].intersection(market_shapes[market_id][1])
+        point = overlap.representative_point() if not overlap.is_empty else market_shapes[market_id][1].representative_point()
+        found.append((dong_id, market_id, float(overlap.area), point))
+    lonlat = gpd.GeoSeries([point for *_, point in found], crs=crs).to_crs("EPSG:4326")
+    # 3) 조각 몫
+    out = {}
+    for (dong_id, market_id, area, _), point in zip(found, lonlat):
+        key = (dong_id, market_id)
+        out.setdefault(dong_id, []).append({"market_id": market_id, "label": str(int(market_id.split("_")[-1]) + 1), "area_m2": round(area),
+                                            "n_store": int(stores_of.get(key, 0)), "lon": round(point.x, 6), "lat": round(point.y, 6),
+                                            "share": {bundle: round(float(value), 9) for bundle, value in share_of.get(key, {}).items()}})
+    return out
 
 
 def web_data(cfg: dict, X: dict) -> dict:
     """
     웹페이지 데이터 사전(web/data/data.js의 내용)을 만듦
-    입력: cfg 설정(market_area, web, weather.stations 등) / X web_extra(cfg) 결과(행정동 층, 단위 × 묶음 프리셋, 직접 조정·곡선 표, 더미 필드)
+    입력: cfg 설정(market_area, web, weather.stations 등) / X web_extra(cfg) 결과(행정동 층·상권 조각, 단위 × 묶음 프리셋, 곡선 표, 더미 필드)
     출력: dict (JSON용) — meta(기간·금액 단위 만 원·시나리오·등급·변동 폭·기준 기온·필드 목록 등), days(184일 날짜), regions, bounds, ages, groups,
        weather(지역 → 날마다 기온 ℃·강수 mm·이상기상 0/1), region_daily(지역 → "묶음|연령" → 날마다 만 원), region_lines(실제·적합·반사실, 만 원),
-       filter_effects, region_geo, region_box, stores(점포 경위도 × 10만), stations, market_sets(main), default_set, dong_set, direct, curves,
-       response_cards, model_scores, weather_contribution, holdout_scores, modeling_meta
+       filter_effects, region_geo, region_box, stores(점포 경위도 × 10만, 행정동 번호), stations, market_sets(main), default_set,
+       dong_set(행정동 층 + 행정동 안 상권 조각 pieces), curves, response_cards, model_scores, weather_contribution, holdout_scores, modeling_meta
     알고리즘
     1. 02 노트북 날씨 표로 지역마다 날마다 기온·강수·이상기상·평상시·쉬는 날 목록을 만듦
     2. 카드 행을 웹 업종 묶음(제외 업종 포함) × 연령대("전체" 포함)로 나눠 지역 날마다 매출(만 원)을 만듦
     3. 08 노트북의 지역 매출선·지역 효과를 읽고, 행정동 경계(공식 데이터셋 08)를 합친 지역 경계와 상가정보 점포 좌표를 만듦
     4. 상권 정의마다 08 노트북 표로 _web_market_set과 단위 × 묶음 프리셋을 만들고, 행정동 층도 같은 모양으로 만듦
-    5. _web_direct로 직접 조정과 곡선을 웹 모양으로 바꿈
+       (행정동 안 상권 조각 _web_dong_pieces, 점포마다 행정동 번호)
+    5. _web_curves로 곡선 표(일최고기온·일강수량)를 웹 모양으로 바꿈
     6. 지역 박스 = 효과가 있는 묶음의 지역 일평균 실제 매출 × 지역 전체 효과(%)·구간 (효과가 없는 묶음 매출에는 곱하지 않음)
     7. 제외 업종 비중, 행정동 배분 몫, 화면 필드와 모형 이름, 05·06 노트북 성능 표, 대응 카드를 모아 _jsonable로 바꿈
     """
@@ -2814,6 +2744,8 @@ def web_data(cfg: dict, X: dict) -> dict:
                                     T["amounts"], T["market_daily"], E, cshare, st, len(cal), mnames.get(key, dfn["label"]), dfn["desc"])
         sets[key]["bundle_rates"] = _web_unit_bundle(X["unit_bundle"][key])
         sets[key].pop("market_daily")          # 날마다 단위 매출은 브라우저가 지역 묶음 매출 × 점포 비중으로 만든다 (쓰는 화면 없음)
+        if dfn["main"]:
+            main_markets = T["markets"]
     # ---- 행정동 층: 상권과 같은 모양. 날마다 추정 매출선과 점포 종류는 쓰지 않아 넣지 않는다
     mk_d = X["dong_markets"]
     dong = _web_market_set(cfg, mk_d, X["dong_stores"], X["dong_comp"], X["dong_age_weights"], X["dong_vulnerability"], X["dong_amounts"],
@@ -2827,7 +2759,15 @@ def web_data(cfg: dict, X: dict) -> dict:
     dong["summary"] = {reg: {"n_market": int(q["market_id"].nunique()), "area_km2": round(float(q["area_m2"].sum() / 1e6), 2)}
                        for reg, q in mk_d.groupby("region")}
     dong["bundle_rates"] = _web_unit_bundle(X["unit_bundle"]["dong"])
-    direct, curves = _web_direct(cfg, X, cshare)
+    dong["pieces"] = _web_dong_pieces(cfg, X["pieces"], mk_d, main_markets)
+    # 점포 → 행정동 번호 (dong_set.markets_geo.features의 순서, 행정동 확대 화면의 점포 점). 행정동 경계에 없는 점포는 −1
+    dong_index = {f["properties"]["market_id"]: position for position, f in enumerate(dong["markets_geo"]["features"])}
+    dong_stores = X["dong_stores"]
+    assert dong_stores["상가업소번호"].is_unique
+    dong_of_store = dong_stores.set_index("상가업소번호")["market_id"]
+    for reg, q in st.groupby("region"):
+        stores[reg]["dong"] = [dong_index.get(dong_id, -1) for dong_id in q["상가업소번호"].map(dong_of_store)]
+    curves = _web_curves(cfg, X)
     # 지역 박스(탭 1·2): 효과가 있는 업종 묶음의 지역 일평균 실제 매출 × 지역 전체 효과.
     #   팀 모형의 효과가 없는 묶음(공통 업종 밖, 상권 추정 제외 업종)의 매출에는 효과를 곱하지 않는다 (coverage = 효과가 있는 묶음 ÷ 배분 가능 매출)
     A = rd("market", "main/amounts.csv")
@@ -2858,12 +2798,10 @@ def web_data(cfg: dict, X: dict) -> dict:
     fields = [  # 화면 필드와 모형 이름. 더미로 채운 필드는 model_id = "dummy" (탭마다 배너)
         {"key": "presets", "label": "프리셋 시나리오 결과 (변화율·등급·하루 변화 금액·묶음 기여)", "model_id": mid, "tabs": ["t1", "t2"],
          "source": "08 노트북 (상권), 09 노트북 (행정동·묶음별)"},
-        {"key": "direct", "label": "직접 조정 효과 (기온 격자 × 강수 단계에서 팀 모형의 효과, 프리셋과 같은 기준)", "model_id": DUMMY_ID if "direct" in dmy else mid,
-         "tabs": ["t1", "t2"], "source": "09 노트북 (08 노트북과 같은 팀 모형으로 기온·강수 격자에서 계산)"},
-        {"key": "curves", "label": "업종 반응 곡선·강수 효과, 날짜로 보기 시나리오 비율", "model_id": DUMMY_ID if "curves" in dmy else mid, "tabs": ["t3", "t4"],
-         "source": "09 노트북 (지역 × 업종 묶음, 08 노트북과 같은 팀 모형)"},
+        {"key": "curves", "label": "날씨 조작과 반응 곡선 (일최고기온·일강수량 곡선, 지역 × 업종 묶음)", "model_id": DUMMY_ID if "curves" in dmy else mid,
+         "tabs": ["t1", "t2", "t3", "t4"], "source": "09 노트북 (08 노트북과 같은 팀 모형으로 기온·일강수량 격자에서 계산)"},
         {"key": "region_fit", "label": "지역 매출선의 팀 모형 적합값", "model_id": mid, "tabs": ["t3"], "source": "08 노트북 region_daily.csv"},
-        {"key": "filter_effects", "label": "지역 효과 (업종 묶음별)", "model_id": mid, "tabs": ["t2"], "source": "08 노트북 filter_effects.csv"},
+        {"key": "filter_effects", "label": "지역 효과 (업종 묶음별 프리셋)", "model_id": mid, "tabs": ["t2", "t3"], "source": "08 노트북 filter_effects.csv"},
         {"key": "cv", "label": "예측 성능 비교 (기준·다중선형회귀·HGAM·XGBoost·LightGBM), 날씨 기여, 경기 떼어 둔 해",
          "model_id": get(cfg, "web.performance_id"), "tabs": ["t3", "t5"],
          "source": "05 노트북 model_summary.csv, 06 노트북 weather_contribution.csv·holdout_vs_cv.csv"},
@@ -2880,14 +2818,14 @@ def web_data(cfg: dict, X: dict) -> dict:
                  "min_stores": get(cfg, "market_area.min_stores"), "market_method": get(cfg, "market_area.method"),
                  "greedy": get(cfg, "market_area.greedy"), "market_note": market_algorithm_note(cfg), "model_id": mid, "fields": fields,
                  "dummy_fields": sorted(dmy), "generator": "notebooks/09_웹페이지_데이터_만들기.ipynb, code/analysis.py web_extra·web_data",
-                 "direct_missing_cells": X["direct_missing_cells"], "effect_ci": get(cfg, "market_area.amount_range")["effect_ci"],
-                 "date_view": get(cfg, "web.date_view")},
+                 "curve_missing_cells": X["curve_missing_cells"], "effect_ci": get(cfg, "market_area.amount_range")["effect_ci"],
+                 "date_view": get(cfg, "web.date_view"), "map": get(cfg, "web.map")},
         "days": days, "regions": regions, "bounds": bounds, "ages": ages,
         "groups": [{"id": k, "name": v, "market": k != WEB_OTHER} for k, v in gnames.items()],
         "weather": weather, "region_daily": region_daily, "region_lines": region_lines,
         "filter_effects": _records(FE, ["region", "group", "age", "event", "effect", "lo", "hi"]),
         "region_geo": region_geo, "region_box": region_box, "stores": stores, "stations": web_stations(cfg), "market_sets": sets, "default_set": "main",
-        "dong_set": dong, "direct": direct, "curves": curves, "response_cards": read_response_cards(cfg, groups_all),
+        "dong_set": dong, "curves": curves, "response_cards": read_response_cards(cfg, groups_all),
         # 예측 성능 비교, 날씨 기여, 경기 떼어 둔 해 (05·06 노트북)
         # 소수 여섯째 자리까지 둔다: 넷째 자리에서 한 번 반올림한 값을 화면이 다시 반올림하면 노트북의 표와 끝자리가 달라질 수 있다
         "model_scores": _records(model_tables["model_scores"], digits=6),
@@ -2976,12 +2914,13 @@ def market_algorithm_note(cfg: dict) -> dict:
             "repro": "같은 자료면 언제나 같은 결과", "data": "상가정보 (공식 데이터셋 06, 경기는 14)"}
 
 
-# ----------------------------------------------------------------------------- 웹페이지의 행정동 층·직접 조정·프리셋 표
-#   여기서 만드는 것은 세 가지다.
+# ----------------------------------------------------------------------------- 웹페이지의 행정동 층·곡선 표·프리셋 표
+#   여기서 만드는 것은 네 가지다.
 #   1) 행정동 층: 상권 결과를 합치지 않고, 행정동 안의 모든 생활밀착 점포로 지역 매출을 따로 배분한다 (상권 추정과 같은 함수)
-#   2) 직접 조정 표와 곡선 표: 기온 격자 × 강수 단계에서 팀 모형의 효과를 낸다 (13-2절의 team_curve_log_ratios)
-#   3) 단위 × 묶음 프리셋: 상권·행정동마다 업종 묶음 하나의 시나리오 변화율(묶음 × 연령 효과를 단위의 연령 가중으로 모음)
-#   값을 얻지 못한 필드만 더미(make_dummy_*)로 채우고 model_id = "dummy"를 붙인다 (settings.md web.dummy)
+#   2) 행정동 안 상권 조각의 몫: 행정동 몫 × 행정동 안 조각 몫 (상권 추정이 상권으로 더하기 전의 값)
+#   3) 곡선 표: 일최고기온 격자와 일강수량 격자에서 팀 모형의 효과를 따로 낸다 (13-2절의 team_weather_curves. 화면이 log 비율을 더함)
+#   4) 단위 × 묶음 프리셋: 상권·행정동마다 업종 묶음 하나의 시나리오 변화율(묶음 × 연령 효과를 단위의 연령 가중으로 모음)
+#   값을 얻지 못한 필드만 더미(make_dummy_curve_table)로 채우고 model_id = "dummy"를 붙인다 (settings.md web.dummy)
 WEB_ALL = "전체"
 DUMMY_ID = "dummy"
 
@@ -3050,113 +2989,94 @@ def unit_bundle_rates(cfg: dict, W: pd.DataFrame, E: pd.DataFrame, draws: dict |
     return pd.DataFrame(out)
 
 
-def rain_level(cfg: dict, mmh: float) -> str:
+def web_weather_refs(cfg: dict, dx: pd.DataFrame, cal: pd.DataFrame, fitted: dict) -> dict:
     """
-    1시간 최대 강수량을 강수 단계로 바꿈 (화면의 강수 격자를 없음·강수일·강수일 + 강한 비로 읽음)
-    입력: cfg 설정(web.direct.rain_to_terms) / mmh 1시간 최대 강수량(mm/h)
-    출력: 단계 이름 "none"·"rain"·"rain_with_strong"
-    알고리즘
-    1. rain_strong 문턱 이상이면 rain_with_strong, rain 문턱 이상이면 rain, 아니면 none
-    """
-    t = get(cfg, "web.direct.rain_to_terms")
-    return "rain_with_strong" if mmh >= t["rain_strong"] else "rain" if mmh >= t["rain"] else "none"
-
-
-def web_direct_refs(cfg: dict, dx: pd.DataFrame, cal: pd.DataFrame, Wx) -> dict:
-    """
-    직접 조정(탭 1·2)과 날짜로 보기(탭 4)의 기준값을 만듦 (settings.md web.direct)
-    입력: cfg 설정(web.direct, model.gam.heat_effect_reference) / dx 일 설명 변수(day_x_table, 지역 × 날) / cal 달력(184일) / Wx 기상 표 묶음(Weather)
-    출력: dict — grid(기온 격자 ℃, 추가 점 포함), curve_grid(곡선 격자 ℃, 탭 3·4), base_temp(지역 → 기준 기온 ℃), obs_max·obs_min(지역 → 2025년 관측 일최고기온의 최고·최저 ℃),
-       rain_grid(1시간 최대 강수 격자 mm/h), rain_level(격자마다 강수 단계), rain_days_ge(지역 → 격자 값 이상인 날 수 목록)
+    웹페이지 날씨 조작의 기준값과 곡선 격자를 만듦 (settings.md web.direct)
+    입력: cfg 설정(web.direct, model.gam.heat_effect_reference) / dx 일 설명 변수(day_x_table, 지역 × 날) / cal 달력(184일) /
+       fitted 팀 모형 dict(train = 강남·춘천 날 × 업종 × 지역 행, 일강수량 rain_sum_day mm)
+    출력: dict — base_temp(지역 → 기준 기온 ℃), obs_min·obs_max(지역 → 2025년 관측 일최고기온의 최저·최고 ℃),
+       rain_obs_max(지역 → 2025년 관측 최대 일강수량 mm), temp_grid(기온 곡선 격자 ℃), rain_grid(일강수량 곡선 격자 mm)
     알고리즘
     1. 기준 기온 = heat_reference(프리셋 폭염 효과의 기준)이고 지역마다 한 값인지 확인함
-    2. temp_grid(min~max, step, extra)와 curve_grid를 만듦
-    3. 일최고기온의 지역별 최고·최저(곡선이 멈추는 끝값)를 냄
-    4. 강수 격자를 단계로 바꾸고 지역마다 1시간 최대 강수량이 격자 값 이상인 날을 셈
+    2. 일최고기온의 지역별 최저·최고와, 팀 모형에 넣은 일강수량의 지역별 최대(곡선이 멈추는 끝값)를 냄
+    3. 기온 격자 = temp_grid(min~max, step) + 지역마다 관측 최저·최고·기준 기온 (끝값과 기준이 격자 점이라 화면의 선형 보간이 그 점에서 정확함)
+    4. 일강수량 격자 = rain_grid(min~max, step) + 지역마다 관측 최대
     """
     d = get(cfg, "web.direct")
     assert d["base_temp"] == "model_heat_reference"
     t_ref = heat_reference(cfg, dx, cal)
-    assert isinstance(t_ref, dict), "기준 기온이 날마다 달라지는 설정(normal_tmax_day)은 직접 조정에 쓰지 않는다"
-    g = d["temp_grid"]
-    grid = sorted({float(v) for v in np.arange(g["min"], g["max"] + g["step"] / 2, g["step"])} | {float(v) for v in g.get("extra", [])})
-    cg = d["curve_grid"]
-    curve_grid = [float(v) for v in np.arange(cg["min"], cg["max"] + cg["step"] / 2, cg["step"])]
-    rg = [float(v) for v in d["rain_grid_mmh"]]
-    day = Wx.grid("day")
-    return {"grid": grid, "curve_grid": curve_grid, "base_temp": {k: float(v) for k, v in t_ref.items()},
-            "obs_max": {k: float(v) for k, v in dx.groupby("region")["temp_main"].max().items()},
-            "obs_min": {k: float(v) for k, v in dx.groupby("region")["temp_main"].min().items()},
-            "rain_grid": rg, "rain_level": [rain_level(cfg, v) for v in rg],
-            "rain_days_ge": {r: [int((q["rain_max1h_day"] >= v).sum()) for v in rg] for r, q in day.groupby("region")}}
+    assert isinstance(t_ref, dict), "기준 기온이 날마다 달라지는 설정(normal_tmax_day)은 웹페이지 날씨 조작에 쓰지 않는다"
+    base_temp = {region: float(value) for region, value in t_ref.items()}
+    obs_min = {region: float(value) for region, value in dx.groupby("region")["temp_main"].min().items()}
+    obs_max = {region: float(value) for region, value in dx.groupby("region")["temp_main"].max().items()}
+    days = fitted["train"].drop_duplicates(["region", "date"])
+    rain_obs_max = {region: float(value) for region, value in days.groupby("region")["rain_sum_day"].max().items()}
+    temp_spec = d["temp_grid"]
+    temp_grid = {round(float(v), 6) for v in np.arange(temp_spec["min"], temp_spec["max"] + temp_spec["step"] / 2, temp_spec["step"])}
+    temp_grid |= set(obs_min.values()) | set(obs_max.values()) | set(base_temp.values())
+    rain_spec = d["rain_grid"]
+    rain_grid = {round(float(v), 6) for v in np.arange(rain_spec["min"], rain_spec["max"] + rain_spec["step"] / 2, rain_spec["step"])}
+    rain_grid |= set(rain_obs_max.values())
+    return {"base_temp": base_temp, "obs_min": obs_min, "obs_max": obs_max, "rain_obs_max": rain_obs_max,
+            "temp_grid": sorted(temp_grid), "rain_grid": sorted(rain_grid)}
 
 
-def _dummy_log_ratio(cfg: dict, t: np.ndarray, t0: float, lev: str) -> np.ndarray:
+def _dummy_log_ratio(cfg: dict, variable: str, values: list[float], base_temp: float) -> np.ndarray:
     """
-    더미 효과의 log 비율을 냄 (화면 확인용, 실제 결과 아님)
-    입력: cfg 설정(web.dummy: temp_knee, temp_slope_pct_per_c, rain_pct, rain_strong_pct) / t 기온 배열(℃) / t0 기준 기온(℃) / lev 강수 단계
-    출력: log 비율 배열 (t와 같은 모양)
+    더미 곡선의 log 비율을 냄 (화면 확인용, 실제 결과 아님)
+    입력: cfg 설정(web.dummy: temp_knee, temp_slope_pct_per_c, rain_pct_at_10mm) / variable "tmax_day" 또는 "rain_sum_day" /
+       values 격자 값(℃ 또는 mm) / base_temp 기준 기온(℃)
+    출력: log 비율 배열 (len(values),)
     알고리즘
-    1. temp_knee℃ 위 1℃마다 log(1 + slope%)만큼 오르는 꺾인 직선에서 기준 기온의 값을 뺌
-    2. 강수 단계면 log(1 + rain_pct%)를, 강한 비 단계면 log(1 + rain_strong_pct%)도 더함
+    1. 기온: temp_knee℃ 위 1℃마다 log(1 + slope%)만큼 오르는 꺾인 직선에서 기준 기온의 값을 뺌
+    2. 일강수량: log(1 + rain_pct_at_10mm%) × log(1 + mm) ÷ log(1 + 10)
     """
-    dm = get(cfg, "web.dummy")
-    step = np.log1p(dm["temp_slope_pct_per_c"] / 100)
-    lr = step * (np.maximum(0.0, t - dm["temp_knee"]) - max(0.0, t0 - dm["temp_knee"]))
-    if lev in ("rain", "rain_with_strong"):
-        lr = lr + np.log1p(dm["rain_pct"] / 100)
-    if lev == "rain_with_strong":
-        lr = lr + np.log1p(dm["rain_strong_pct"] / 100)
-    return lr
+    dummy = get(cfg, "web.dummy")
+    values = np.asarray(values, float)
+    if variable == "tmax_day":
+        step = np.log1p(dummy["temp_slope_pct_per_c"] / 100)
+        return step * (np.maximum(0.0, values - dummy["temp_knee"]) - max(0.0, base_temp - dummy["temp_knee"]))
+    return np.log1p(dummy["rain_pct_at_10mm"] / 100) * np.log1p(values) / np.log1p(10.0)
 
 
-def make_dummy_direct(cfg: dict, keys_ba: list, keys_grp: list, refs: dict) -> tuple[dict, dict]:
+def make_dummy_curve_table(cfg: dict, regions: list[str], groups: list[str], variable: str, values: list[float], refs: dict) -> pd.DataFrame:
     """
-    더미 직접 조정 효과를 만듦 (화면 확인용, 실제 결과 아님)
-    입력: cfg 설정(web.dummy) / keys_ba (지역, 묶음, 연령대) 키 목록 / keys_grp (지역, 묶음) 키 목록 / refs 기준값(grid, base_temp)
-    출력: (dict {(지역, 묶음, 연령대): {단계: 효과 % 배열}}, dict {(지역, 묶음): {단계: 효과 % 배열}}) — team_direct_tables와 같은 모양, 배열 (len(grid) + 1,)
+    더미 곡선 표를 만듦 (화면 확인용, 실제 결과 아님)
+    입력: cfg 설정(web.dummy) / regions 지역 목록 / groups 웹 업종 묶음 목록 / variable "tmax_day" 또는 "rain_sum_day" / values 격자 값 /
+       refs 기준값(base_temp)
+    출력: 표 (지역 × 묶음 × 격자 값 행) — team_curve_table과 같은 열, lo·hi 빈 값, beyond_fit 거짓, model_id = "dummy"
     알고리즘
-    1. 지역마다 기온 격자 + 기준 기온에서 _dummy_log_ratio를 (exp − 1) × 100으로 바꿈
-    2. 같은 지역의 모든 키에 같은 값을 둠
+    1. 지역마다 _dummy_log_ratio를 내고 모든 묶음에 같은 값을 둠
     """
-    def one(reg):
-        """
-        한 지역의 더미 효과를 강수 단계마다 냄
-        입력: reg 지역
-        출력: dict {단계: 효과 % 배열 (len(grid) + 1,)}
-        알고리즘
-        1. 기온 격자 + 기준 기온에서 _dummy_log_ratio를 계산해 (exp − 1) × 100으로 바꿈
-        """
-        t0 = refs["base_temp"][reg]
-        t = np.r_[refs["grid"], t0]
-        return {lev: (np.exp(_dummy_log_ratio(cfg, t, t0, lev)) - 1) * 100 for lev in RAIN_LEVELS}
-    return {k: one(k[0]) for k in keys_ba}, {k: one(k[0]) for k in keys_grp}
+    name = "temp" if variable == "tmax_day" else "rain"
+    table = []
+    for region in regions:
+        log_ratio = _dummy_log_ratio(cfg, variable, values, refs["base_temp"][region])
+        for group in groups:
+            table += [{"region": region, "group": group, "variable": name, "x": float(value), "log_ratio": float(one), "ratio": float(np.exp(one)),
+                       "lo": np.nan, "hi": np.nan, "beyond_fit": False, "model_id": DUMMY_ID} for value, one in zip(values, log_ratio)]
+    return pd.DataFrame(table)
 
 
-def make_dummy_curves(cfg: dict, regions: list[str], groups: list[str], refs: dict) -> tuple[pd.DataFrame, pd.DataFrame]:
+def dong_piece_shares(cfg: dict, bmap: pd.DataFrame, stores_b: pd.DataFrame, dong_stores: pd.DataFrame, dong_comp: pd.DataFrame) -> pd.DataFrame:
     """
-    더미 곡선 표와 요약을 만듦 (화면 확인용, 실제 결과 아님)
-    입력: cfg 설정(web.dummy) / regions 지역 목록 / groups 웹 업종 묶음 목록 / refs 기준값(curve_grid, base_temp)
-    출력: (곡선 표 (지역 × 묶음 × 강수 단계 × 기온 행, team_curve_tables와 같은 열, lo·hi 빈 값, model_id = "dummy"),
-       요약 표 (지역 × 묶음 행) — rain_pct·rain_strong_pct·rain_with_strong_pct(%), beta_rain·beta_rain_strong(log))
+    행정동 안 상권 조각(상권 경계 ∩ 행정동)의 지역 묶음 매출 몫을 냄 (웹페이지의 행정동 확대 화면)
+    입력: cfg 설정(allocation.gangnam_chuncheon.outside_label, market_area.main_snapshot) / bmap 카드 업종 → 묶음 /
+       stores_b 묶음을 붙인 점포(market_store_bundles) / dong_stores 점포 → 행정동(dong_units의 점포 배정) /
+       dong_comp 행정동 × 묶음 구성(dong_composition, share = 지역 묶음 매출 중 행정동 몫)
+    출력: 표 (행정동 × 상권 × 묶음 행) — region, dong_id, market_id, bundle, share(지역 묶음 매출 중 이 조각 몫), n_store(조각 안 점포 수)
     알고리즘
-    1. 지역 × 묶음 × 단계마다 곡선 격자 + 기준 기온의 비율 exp(_dummy_log_ratio)를 줄로 만듦
-    2. 요약에 더미 강수 효과(%)와 log 계수를 적음
+    1. 행정동 → 상권 조각 몫(piece_bundle_shares, 행정동 안 점포 점수 비중)을 내고 상권 밖 조각을 뺌
+    2. 조각 몫 = 행정동 몫 × 행정동 안 조각 몫 (market_composition이 상권으로 더하기 전의 값. 상권마다 더하면 상권 몫)
     """
-    dm = get(cfg, "web.dummy")
-    rows_, summ = [], []
-    for reg in regions:
-        t0 = refs["base_temp"][reg]
-        temps = np.r_[refs["curve_grid"], t0]
-        for grp in groups:
-            for lev in RAIN_LEVELS:
-                r = np.exp(_dummy_log_ratio(cfg, temps, t0, lev))
-                rows_ += [{"region": reg, "group": grp, "temp": float(t), "is_base": i == len(temps) - 1, "rain_level": lev, "ratio": v,
-                           "lo": np.nan, "hi": np.nan, "beyond_fit": False, "model_id": DUMMY_ID} for i, (t, v) in enumerate(zip(temps, r))]
-            summ.append({"region": reg, "group": grp, "rain_pct": dm["rain_pct"], "rain_strong_pct": dm["rain_strong_pct"],
-                         "rain_with_strong_pct": ((1 + dm["rain_pct"] / 100) * (1 + dm["rain_strong_pct"] / 100) - 1) * 100,
-                         "beta_rain": np.log1p(dm["rain_pct"] / 100), "beta_rain_strong": np.log1p(dm["rain_strong_pct"] / 100)})
-    return pd.DataFrame(rows_), pd.DataFrame(summ)
+    stores_b = stores_b[stores_b["bundle"].isin(set(bmap["bundle"]) - {""})]
+    outside = get(cfg, "allocation.gangnam_chuncheon")["outside_label"]
+    pieces = piece_bundle_shares(cfg, stores_b, dong_stores, processed("market_stores"))
+    pieces = pieces[pieces["market_id"].ne(outside)]
+    dong_share = dong_comp[["market_id", "bundle", "share"]].rename(columns={"market_id": "dong_id", "share": "dong_share"})
+    pieces = pieces.merge(dong_share, on=["dong_id", "bundle"])
+    pieces["share"] = pieces["dong_share"] * pieces["share_in_dong"]
+    return pieces[["region", "dong_id", "market_id", "bundle", "share", "n_store"]].reset_index(drop=True)
 
 
 def read_response_cards(cfg: dict, groups: list[str]) -> list[dict]:
@@ -3175,21 +3095,22 @@ def read_response_cards(cfg: dict, groups: list[str]) -> list[dict]:
     return c.to_dict("records")
 
 
-def web_extra(cfg: dict, log=print, direct_tables: dict | None = None) -> dict:
+def web_extra(cfg: dict, log=print, curve_tables: dict | None = None) -> dict:
     """
     웹페이지에 필요한 계산을 모두 함 (09 노트북, 앞 노트북 결과·전처리 결과·팀 공유 표를 읽음)
-    입력: cfg 설정 / log 진행 출력 함수 / direct_tables 미리 계산한 표 {"direct_ba", "direct_grp", "curves", "curve_summary"} 중 준 것(주면 계산 대신 씀)
-    출력: dict — cal, rows, bmap, dx, E(묶음 × 연령 효과 %), term_effects, rain_levels, dong_markets·dong_stores·dong_comp·dong_region·dong_flow_ratio·dong_age_weights·
-       dong_vulnerability·dong_amounts(행정동 층), unit_bundle(정의 → 단위 × 묶음 × 시나리오 표), direct_refs, direct_ba, direct_grp, curves, curve_summary,
-       direct_missing_cells, dummy_fields, event_days, band, seconds(걸린 초)
+    입력: cfg 설정 / log 진행 출력 함수 / curve_tables 미리 계산한 표 {"curves"}(주면 계산 대신 씀)
+    출력: dict — cal, rows, bmap, dx, E(묶음 × 연령 효과 %), term_effects, dong_markets·dong_stores·dong_comp·dong_region·dong_flow_ratio·dong_age_weights·
+       dong_vulnerability·dong_amounts(행정동 층), pieces(행정동 안 상권 조각 × 묶음 몫), unit_bundle(정의 → 단위 × 묶음 × 시나리오 표),
+       weather_refs(기준값·격자), curves(곡선 표: 일최고기온·일강수량 × 지역 × 웹 업종 묶음), curve_missing_cells, dummy_fields, event_days, band, seconds(걸린 초)
     알고리즘
     1. 달력·카드 행·묶음표·점포·기상 표·기준 기온을 준비함
     2. 04 노트북의 HGAM으로 08 노트북과 같은 묶음 × 연령 효과와 부트스트랩 추출값을 만듦 (08 노트북의 bundle_age_effects.csv와 같아야 함)
     3. 08 노트북의 점포당 매출 변동 폭과 시나리오별 이상기상일 수를 준비함
     4. 행정동 층: 구성(배분 규칙, 08·11 노트북과 같은 함수), 연령 가중, 취약도, 시나리오 금액을 만듦
     5. 상권 정의마다와 행정동의 단위 × 묶음 프리셋을 만듦
-    6. 직접 조정 효과(탭 1·2): 기온 격자 × 강수 단계에서 HGAM 효과를 냄 (프리셋과 같은 기준 기온, 구간 없음, 실패하면 그 필드만 더미)
-    7. 곡선 표(탭 3·4): 곡선 격자에서 지역 × 웹 업종 묶음 효과와 부트스트랩 95% 구간을 냄 (실패하면 더미), 추정 불가 칸을 적음
+    6. 곡선 표(탭 1~4): 일최고기온 격자와 일강수량 격자에서 따로 지역 × 웹 업종 묶음 효과와 부트스트랩 95% 구간을 냄
+       (프리셋과 같은 기준 기온, 실패하면 그 필드만 더미), 추정 불가 칸을 적음
+    7. 행정동 안 상권 조각의 몫을 냄 (행정동 몫 × 행정동 안 조각 몫)
     """
     started = time.time()
     cal = calendar_build(cfg)
@@ -3230,43 +3151,39 @@ def web_extra(cfg: dict, log=print, direct_tables: dict | None = None) -> dict:
         ub[key] = unit_bundle_rates(cfg, T["age_weights"], E, E_draws, list(scen), T["composition"], band, n_days)
     ub["dong"] = unit_bundle_rates(cfg, W_d, E, E_draws, list(scen), comp_d, band, n_days)
     log(f"  단위 × 묶음 프리셋: {sum(len(v) for v in ub.values())}행, {time.time() - started:.0f}초")
-    refs = web_direct_refs(cfg, dx, cal, Wx)
-    ext = direct_tables or {}
+    refs = web_weather_refs(cfg, dx, cal, fitted)
+    ext = curve_tables or {}
     dummy_fields = []
-    keys_ba = sorted({(r, b, a) for r, b, a in E[["region", "bundle", "age"]].itertuples(index=False)})
     groups = sorted(set(bmap["bundle"]) - {""}) + [WEB_OTHER, WEB_ALL]
     regions = list(get(cfg, "weather.stations"))
-    keys_grp = [(r, g) for r in regions for g in groups]
-    # 4) 직접 조정 효과 (탭 1·2): 기온 격자 + 기준 기온 × 강수 단계
-    if "direct_ba" in ext:
-        DBA, DGR = ext["direct_ba"], ext["direct_grp"]
-    else:
-        try:
-            DBA, DGR = team_direct_tables(cfg, rows, bmap, team_curve_log_ratios(fitted, refs["grid"], refs), keys_ba)
-        except Exception as e:                                 # 더미 규칙: 값을 얻지 못한 필드만 더미
-            log(f"  직접 조정 효과를 만들지 못해 더미로 채움: {type(e).__name__}: {e}")
-            DBA, DGR = make_dummy_direct(cfg, keys_ba, keys_grp, refs)
-            dummy_fields.append("direct")
-    log(f"  직접 조정 효과: 묶음 × 연령 {len(DBA)}개, 지역 묶음 {len(DGR)}개, {time.time() - started:.0f}초")
-    # 5) 곡선 표 (탭 3·4): 곡선 격자 + 기준 기온 × 강수 단계, 지역 × 웹 업종 묶음
+    grids = (("tmax_day", "temp_grid"), ("rain_sum_day", "rain_grid"))
+    # 4) 곡선 표 (탭 1~4): 일최고기온 곡선과 일강수량 곡선을 따로, 지역 × 웹 업종 묶음, 부트스트랩 95% 구간
     if "curves" in ext:
-        CT, CS = ext["curves"], ext["curve_summary"]
+        CT = ext["curves"]
     else:
         try:
-            _, curve_by_group = team_direct_tables(cfg, rows, bmap, team_curve_log_ratios(fitted, refs["curve_grid"], refs), keys_ba)
-            _, curve_draws_by_group = team_direct_tables(cfg, rows, bmap, team_curve_log_ratios(fitted, refs["curve_grid"], refs, all_draws=True), keys_ba)
-            CT, CS = team_curve_tables(cfg, curve_by_group, refs, n_days, curve_draws_by_group)
-        except Exception as e:
+            parts = []
+            for variable, grid_key in grids:
+                values = refs[grid_key]
+                point = team_group_curves(rows, bmap, team_weather_curves(fitted, variable, values, refs))
+                draws = team_group_curves(rows, bmap, team_weather_curves(fitted, variable, values, refs, all_draws=True))
+                parts.append(team_curve_table(cfg, point, draws, variable, values, refs))
+            CT = pd.concat(parts, ignore_index=True)
+        except Exception as e:                                 # 더미 규칙: 값을 얻지 못한 필드만 더미
             log(f"  곡선 표를 만들지 못해 더미로 채움: {type(e).__name__}: {e}")
-            CT, CS = make_dummy_curves(cfg, regions, groups, refs)
+            CT = pd.concat([make_dummy_curve_table(cfg, regions, groups, variable, refs[grid_key], refs) for variable, grid_key in grids],
+                           ignore_index=True)
             dummy_fields.append("curves")
-    missing_cells = sorted(set(f"{r}|{g}" for r in regions for g in groups) - set(CS["region"] + "|" + CS["group"]))
-    log(f"  곡선 표: {len(CT)}행, 칸 {len(CS)}개, 추정 불가 칸 {len(missing_cells)}개, {time.time() - started:.0f}초")
-    return {"cal": cal, "rows": rows, "bmap": bmap, "dx": dx, "E": E, "term_effects": term_effects, "rain_levels": team_rain_levels(fitted),
+    missing_cells = sorted(set(f"{r}|{g}" for r in regions for g in groups) - set(CT["region"] + "|" + CT["group"]))
+    log(f"  곡선 표: {len(CT)}행, 추정 불가 칸 {len(missing_cells)}개, {time.time() - started:.0f}초")
+    # 5) 행정동 안 상권 조각의 몫 (탭 1·4의 행정동 확대 화면)
+    pieces = dong_piece_shares(cfg, bmap, sb, ms_d, comp_d)
+    log(f"  행정동 안 상권 조각: {pieces[['dong_id', 'market_id']].drop_duplicates().shape[0]}개, {time.time() - started:.0f}초")
+    return {"cal": cal, "rows": rows, "bmap": bmap, "dx": dx, "E": E, "term_effects": term_effects,
             "dong_markets": mk_d, "dong_stores": ms_d,
             "dong_comp": comp_d, "dong_region": reg_d, "dong_flow_ratio": fr_d, "dong_age_weights": W_d, "dong_vulnerability": V_d,
-            "dong_amounts": A_d, "unit_bundle": ub, "direct_refs": refs, "direct_ba": DBA, "direct_grp": DGR, "curves": CT, "curve_summary": CS,
-            "direct_missing_cells": missing_cells, "dummy_fields": dummy_fields, "event_days": ed, "band": band, "seconds": time.time() - started}
+            "dong_amounts": A_d, "pieces": pieces, "unit_bundle": ub, "weather_refs": refs, "curves": CT,
+            "curve_missing_cells": missing_cells, "dummy_fields": dummy_fields, "event_days": ed, "band": band, "seconds": time.time() - started}
 
 
 # ==============================================================================================================

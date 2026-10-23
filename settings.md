@@ -1214,36 +1214,37 @@ web:
   performance_id: "team_modeling_v1"   # 예측 성능 비교 표(05·06 노트북의 팀 모델링: 기준·다중선형회귀·HGAM·XGBoost·LightGBM)
   # 탭 1·2 프리셋 시나리오 순서 (market_area.scenarios의 이름)
   preset_order: ["rain", "rain_with_strong", "heat"]
-  # 2026년 기록 프리셋 (탭 1·2, 직접 조정 값이라 구간·등급이 없음). temp: "base" = 직접 조정 기준 기온. 출처는 탭 5에 적는다
+  # 2026년 기록 프리셋 (탭 1·2, 직접 조정 값이라 구간·등급이 없음). temp ℃, rain_mm 일강수량 mm. 출처는 탭 5에 적는다
   record_presets:
-    yangsan_2026: {label: "2026년 양산 최고기온 42.5℃", temp: 42.5, rain_mmh: 0, date: "2026-08-02",
+    yangsan_2026: {label: "2026년 양산 최고기온 42.5℃", temp: 42.5, rain_mm: 0, date: "2026-08-02",
                    source: "기상청 2026년 여름철 기후특성 발표 보도", url: "https://www.inews24.com/view/2001576"}
-    geoje_2026: {label: "2026년 거제 시간당 124.5mm", temp: "base", rain_mmh: 124.5, date: "2026-08-17",
-                 source: "Korea JoongAng Daily 보도", url: "https://www.koreajoongangdaily.com/korea/record-downpour-leaves-one-dead-in-southeastern-korea/12827669"}
-  # 직접 조정 모드 (탭 1·2): 칸 효과 = 팀 모형에 그 기온과 강수 단계의 강수량을 넣은 예측 ÷ 기준 조건(기준 기온, 0mm)의 예측 − 1.
-  #   프리셋과 같은 방식으로 맞춘다: 기준 기온 = model.gam.heat_effect_reference, 계산 단위 = 지역 × 공통 업종 칸,
-  #   묶음 × 연령 효과 = 그 묶음이 든 공통 업종의 칸 효과(모든 연령대에 같은 값), 단위 변화율 = Σ 추정 매출 비중 × 연령 비중 × 묶음·연령 효과,
+  # 날씨 조작 (탭 1·2 직접 조정, 탭 4 날짜로 보기): 팀 모형의 날씨 입력(일최고기온, log(1 + 일강수량))을 그대로 조작한다.
+  #   HGAM은 기온 곡선과 강수 곡선을 더하는 꼴이라, 묶음마다 두 곡선의 log 비율을 따로 내고 화면에서 더한다:
+  #   효과 = exp(기온 곡선(T) + 강수 곡선(R)) − 1, 기온 곡선 = 예측(T, 0mm) − 예측(기준 기온, 0mm), 강수 곡선 = 예측(기준 기온, R) − 예측(기준 기온, 0mm).
+  #   곡선 값은 지역의 2025년 관측 범위(일최고기온 최저~최고, 일강수량 0~최대) 끝값에서 멈춘다.
+  #   직접 조정(탭 1·2)은 프리셋과 같은 방식으로 맞춘다: 기준 = 기준 기온·0mm, 계산 단위 = 지역 × 공통 업종 칸,
+  #   묶음 효과 = 그 묶음이 든 공통 업종의 칸 효과(모든 연령대에 같은 값), 단위 변화율 = Σ 추정 매출 비중 × 묶음 효과(효과가 있는 묶음),
   #   하루 변화 = 7~12월 하루 평균 추정 매출 × 변화율
   direct:
-    temp_grid: {min: 20, max: 43, step: 1, extra: [42.5]}          # 기온 슬라이더 (℃). extra = 격자 점으로 따로 넣는 값 (2026년 양산 최고기온)
     base_temp: "model_heat_reference"                              # 기준 기온 = 프리셋 폭염 효과의 기준 (model.gam.heat_effect_reference)
     unit: "common_industry"                                        # 계산 단위 = 프리셋과 같은 지역 × 공통 업종 칸
     weights: "preset"                                              # 단위 가중치·하루 변화 금액의 기준 매출 = 프리셋(market_rates·market_amounts)과 같은 방식
-    rain_grid_mmh: [0, 10, 15, 30, 50, 80, 124.5]                  # 1시간 최대 강수량 격자 (mm/h). 124.5 = 2026년 거제 기록
-    # 강수 격자를 세 단계로 읽는 규칙: x ≥ rain_strong → 강수일 + 강한 비, x ≥ rain → 강수일, 그 밖 → 없음.
-    #   단계의 값 = 그 단계의 날(강수일, 강한 비가 함께 온 강수일)마다 팀 모형에 그날 일강수량을 넣은 효과의 평균 (팀 모형의 강수 입력은 일강수량 하나)
-    rain_to_terms: {rain: 10, rain_strong: 15}
-    rain_rare_mmh: 30                                              # 이 값 이상은 "2025년 데이터에 이 세기의 비가 거의 없음" (지역별 해당 일수를 함께 표시)
     curve_heat_term: "curve_only"                                  # 폭염 0/1 항이 없고 기온 입력만 있다 (폭염 효과는 기온의 효과에서 계산)
-    curve_grid: {min: -5, max: 43, step: 1}                        # 탭 3·4의 지역 × 업종 묶음 곡선 격자 (℃). 그 사이 기온은 선형 보간
-  # 날짜로 보기 (탭 4)
+    temp_grid: {min: -5, max: 43, step: 1}                         # 기온 곡선 격자이자 기온 슬라이더 범위 (℃). 지역마다 관측 최저·최고·기준 기온을 격자 점으로 더하고, 사이는 선형 보간
+    temp_slider_step: 0.1                                          # 기온 슬라이더 간격 (℃)
+    rain_grid: {min: 0, max: 200, step: 1}                         # 일강수량 곡선 격자이자 슬라이더 범위 (mm, 1mm 간격). 지역마다 관측 최대를 격자 점으로 더함
+  # 날짜로 보기 (탭 4): 그날 실제 매출 × exp(곡선(바꾼 날씨) − 곡선(그날 실제 날씨)). 날짜 막대 재생 설정
   date_view:
-    normal: {same_month: true, same_daytype: true, exclude_events: ["heat", "rain"]}   # 평상시 = 같은 달·같은 날 유형(평일/쉬는 날) 중 폭염일·강수일이 아닌 날의 평균
-    color_quantile: 0.95                                           # 색 범위 = 전체 날짜·단위의 |변화율| 이 분위
-    temp_delta: {min: 0, max: 10, step: 1}                         # 시나리오 기온 = 그날 실제 + 이 값 (temp_grid.max에서 멈춤)
-    play_ms: 1000                                                  # 재생 간격 (하루를 넘기는 시간, 밀리초). 처음 값 (300은 너무 빨라 1000으로 둔다)
+    play_ms: 1000                                                  # 재생 간격 (하루를 넘기는 시간, 밀리초). 처음 값
     play_speeds: {"느리게": 2000, "보통": 1000, "빠르게": 500}       # 화면의 속도 버튼 {이름: 하루를 넘기는 시간(밀리초)}. play_ms와 같은 값의 버튼이 처음에 켜진다
     play_spans: [7, 31]                                            # "n일 재생" 버튼
+  # 지도 (모든 탭, 경계를 같은 모양의 그림으로 그림)
+  #   overview_frame: 지역 전체 지도가 맞추는 범위. dongs = 모든 행정동, markets = 모든 상권 (춘천은 시 면적이 넓고 상권이 도심에 모여 있다)
+  #   frame_pad: 범위 바깥 여백 (범위 긴 변의 비율). min_piece_m2: 행정동 확대 화면에 그리는 상권 조각(상권 경계 ∩ 행정동)의 최소 면적 (m²)
+  map:
+    overview_frame: {강남: "dongs", 춘천: "markets"}
+    frame_pad: 0.06
+    min_piece_m2: 100
   dong:
     simplify_m: 10                                                 # 행정동 경계 단순화 허용 오차 (m, EPSG:5179). 웹 용량을 줄이려는 값
   # 상권 정의의 화면 이름 (최대 두 단어 키워드). {main: 화면 이름}
@@ -1254,7 +1255,7 @@ web:
     merge_same_name_m: 500
   response_cards: "response_cards.csv"                            # 업종 묶음별 대응 카드 문구 (이 폴더의 csv, 열 industry_group·title·text·status)
   # 더미 값 모양 (값을 얻지 못한 필드만 채움, model_id = "dummy"). 화면 확인용이며 실제 결과가 아님
-  dummy: {temp_knee: 30, temp_slope_pct_per_c: -1.0, rain_pct: -5, rain_strong_pct: -3}
+  dummy: {temp_knee: 30, temp_slope_pct_per_c: -1.0, rain_pct_at_10mm: -5}
 
 # -----------------------------------------------------------------------------
 # 지원 대상 선정과 대응 (노트북 10, code/support.py). 순서: 예상 피해 규모 → 지원 대상 선정 기준·알고리즘 → 단기·장기 대응

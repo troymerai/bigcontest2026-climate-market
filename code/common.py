@@ -149,11 +149,11 @@ SCHEMA = {
     "gyeonggi.calendar.chuseok_core": _u(kind=MAP), "gyeonggi.cases": _u(kind=MAP),
     # 웹페이지 (09 노트북)
     "web.model_id": _u(), "web.performance_id": _u(), "web.preset_order": _u(), "web.record_presets": _u(kind=MAP),
-    "web.direct.temp_grid": _u(kind=MAP), "web.direct.base_temp": _u(["model_heat_reference"]), "web.direct.unit": _u(["common_industry"]),
-    "web.direct.weights": _u(["preset"]), "web.direct.rain_grid_mmh": _u(), "web.direct.rain_to_terms": _u(kind=MAP),
-    "web.direct.rain_rare_mmh": _u(), "web.direct.curve_heat_term": _u(["curve_only"]), "web.direct.curve_grid": _u(kind=MAP),
-    "web.date_view.normal": _u(kind=MAP), "web.date_view.color_quantile": _u(), "web.date_view.temp_delta": _u(kind=MAP),
+    "web.direct.base_temp": _u(["model_heat_reference"]), "web.direct.unit": _u(["common_industry"]), "web.direct.weights": _u(["preset"]),
+    "web.direct.curve_heat_term": _u(["curve_only"]), "web.direct.temp_grid": _u(kind=MAP), "web.direct.temp_slider_step": _u(),
+    "web.direct.rain_grid": _u(kind=MAP),
     "web.date_view.play_ms": _u(), "web.date_view.play_speeds": _u(kind=MAP), "web.date_view.play_spans": _u(),
+    "web.map.overview_frame": _u(kind=MAP), "web.map.frame_pad": _u(), "web.map.min_piece_m2": _u(),
     "web.dong.simplify_m": _u(), "web.response_cards": _u(), "web.dummy": _u(kind=MAP),
     "web.market_names": _u(kind=MAP), "web.stations.merge_same_name_m": _u(),
     # 팀 모델링 (노트북 04·05·06, code/modeling.py)
