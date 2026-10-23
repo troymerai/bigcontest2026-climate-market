@@ -1229,20 +1229,32 @@ web:
   #   overview_frame: 지역 전체 지도가 맞추는 범위. dongs = 모든 행정동, markets = 모든 상권 (춘천은 시 면적이 넓고 상권이 도심에 모여 있다)
   #   frame_pad: 범위 바깥 여백 (범위 긴 변의 비율). min_piece_m2: 행정동 확대 화면에 그리는 상권 조각(상권 경계 ∩ 행정동)의 최소 면적 (m²)
   #   zoom: 지도 확대 (지도 위 휠·끌기·단추, 왼쪽·오른쪽 지도가 같이 움직임). max = 최대 배율, step = + − 단추 한 번에 바뀌는 배율,
-  #         markets = 지역 전체 지도에 상권 경계·상권 이름·역이 나타나는 배율
+  #         markets = 지역 전체 지도에 상권 경계·상권 이름·역 표시가 나타나는 배율, station_names = 지역 전체 지도에 역 이름이 나타나는 배율
+  #   overview_outline: 지역 전체 지도에 그리는 상권 테두리 (그림용. 상권 몫·상권 조각은 원래 경계로 계산한다).
+  #         원래 경계를 close_m(m)만큼 넓혔다 좁혀 점포 원 사이 틈을 메우고, min_part_m2(m²)보다 작은 조각·구멍을 빼고, simplify_m(m)로 단순화
+  #   change_color_min_pct: 오른쪽 지도(날씨를 바꾸면)의 변화율 색 눈금 양 끝(±%)의 최솟값. 눈금 끝 = max(이 값, 그날 행정동 변화율 절댓값 최대)
+  #         (변화가 아주 작은 날에 작은 차이가 진한 색으로 부풀려 보이지 않게)
   map:
     overview_frame: {강남: "dongs", 춘천: "markets"}
     frame_pad: 0.06
     min_piece_m2: 100
-    zoom: {max: 8, step: 1.5, markets: 2}
+    zoom: {max: 8, step: 1.5, markets: 2, station_names: 3}
+    overview_outline: {close_m: 40, min_part_m2: 3000, simplify_m: 5}
+    change_color_min_pct: 1
   dong:
     simplify_m: 10                                                 # 행정동 경계 단순화 허용 오차 (m, EPSG:5179). 웹 용량을 줄이려는 값
   # 상권 정의의 화면 이름 (최대 두 단어 키워드). {main: 화면 이름}
   market_names: {main: "밀집 중심"}
+  # 상권 하나하나의 화면 이름 = "<주 행정동> 상권 <번호>" (예: 압구정동 상권 1). 화면 이름만이고 상권 id·계산은 그대로
+  #   main_dong: most_stores = 그 상권의 센 점포(생활밀착 점포)가 가장 많이 든 행정동
+  #   order: n_store_desc = 주 행정동이 같은 상권끼리 센 점포 수가 많은 순으로 1부터 (같으면 상권 id 순 = 경계 무게중심의 서 → 동)
+  market_label: {main_dong: "most_stores", order: "n_store_desc"}
   # 지하철·철도역 표시 (확대한 지역 전체 지도와 행정동 확대 지도. 화면 안의 역은 행정동 밖이어도 그린다). 자료는 paths.raw.stations (강남·춘천만. 경기 9개 시는 자료가 없음)
   #   merge_same_name_m: OpenStreetMap은 같은 역을 노선마다 따로 찍으므로, 이름이 같고 이 거리(m) 안인 점을 하나로 합쳐 평균 위치에 그린다
+  #   max_outside_m: 지역 경계(그 지역 행정동 전체)에서 이 거리(m)보다 먼 역은 뺀다. 경계 도로 위 역(강남역 5m, 양재역 86m)은 남고 한강 건너 한남역(291m)은 빠진다
   stations:
     merge_same_name_m: 500
+    max_outside_m: 100
   response_cards: "response_cards.csv"                            # 업종 묶음별 대응 카드 문구 (이 폴더의 csv, 열 industry_group·title·text·status). 10 노트북이 대응 카드 초안의 틀로 읽음
   # 더미 값 모양 (값을 얻지 못한 필드만 채움, model_id = "dummy"). 화면 확인용이며 실제 결과가 아님
   dummy: {temp_knee: 30, temp_slope_pct_per_c: -1.0, rain_pct_at_10mm: -5}

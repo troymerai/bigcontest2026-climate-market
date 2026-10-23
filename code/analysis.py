@@ -2513,11 +2513,65 @@ def market_set_tables(cfg: dict, key: str, main: bool) -> dict:
     return {"markets": markets, "composition": composition}
 
 
-def _web_units(cfg: dict, units: pd.DataFrame, comp: pd.DataFrame, kind: str) -> dict:
+def web_market_labels(cfg: dict, markets: pd.DataFrame, dong_stores: pd.DataFrame, dong_markets: pd.DataFrame) -> dict:
+    """
+    상권의 화면 이름 "<주 행정동> 상권 <번호>"를 만듦 (settings.md web.market_label. 화면 이름만이고 상권 id·계산은 그대로)
+    입력: cfg 설정(web.market_label, market_area.main_snapshot) / markets 상권 표(main 상권 정의, market_id·n_store(센 점포 수)) /
+       dong_stores 점포 → 행정동 배정(dong_units, 상가업소번호·market_id) / dong_markets 행정동 단위 표(market_id·name)
+    출력: dict {상권 id: (주 행정동 이름, 번호)} — 모든 상권
+    알고리즘
+    1. 전처리 상권 배정(market_stores)의 main_snapshot 센 점포를 점포 → 행정동 배정과 이어, 상권 × 행정동 센 점포 수를 셈
+    2. 주 행정동 = 그 상권의 센 점포가 가장 많이 든 행정동 (같으면 행정동 id 순)
+    3. 번호 = 주 행정동이 같은 상권끼리 센 점포 수(n_store)가 많은 순으로 1부터, 같으면 상권 id 순(경계 무게중심의 서 → 동)
+    """
+    rule = get(cfg, "web.market_label")
+    assert rule["main_dong"] == "most_stores" and rule["order"] == "n_store_desc", rule
+    snap = get(cfg, "market_area.main_snapshot")
+    assigned = processed("market_stores")
+    assigned = assigned[assigned["snapshot"].eq(snap) & assigned["counted"] & assigned["market_id"].ne("")]
+    dong_of_store = dong_stores.set_index("상가업소번호")["market_id"]
+    counts = (assigned.assign(dong_id=assigned["상가업소번호"].map(dong_of_store)).dropna(subset=["dong_id"])
+              .groupby(["market_id", "dong_id"]).size().rename("n").reset_index()
+              .sort_values(["market_id", "n", "dong_id"], ascending=[True, False, True]))
+    main_dong = counts.drop_duplicates("market_id").set_index("market_id")["dong_id"]
+    table = markets[["market_id", "n_store"]].assign(dong_id=markets["market_id"].map(main_dong))
+    assert table["dong_id"].notna().all(), "센 점포가 행정동에 하나도 들지 않은 상권이 있다"
+    table = table.sort_values(["dong_id", "n_store", "market_id"], ascending=[True, False, True])
+    table["rank"] = table.groupby("dong_id").cumcount() + 1
+    dong_name = dong_markets.set_index("market_id")["name"]
+    return {row.market_id: (dong_name[row.dong_id], int(row.rank)) for row in table.itertuples(index=False)}
+
+
+def web_market_outlines(cfg: dict, markets: pd.DataFrame) -> dict:
+    """
+    지역 전체 지도에 그릴 상권 테두리를 만듦 (그림용. 상권 몫·상권 조각은 원래 경계로 계산한다)
+    입력: cfg 설정(market_area.crs, web.map.overview_outline: close_m·min_part_m2·simplify_m) / markets 상권 표(market_id·geometry_wkt, market_area.crs)
+    출력: dict {상권 id: 경위도 GeoJSON geometry}
+    알고리즘
+    1. 원래 경계(점포마다 둘레 원을 합친 모양)를 close_m(m)만큼 넓혔다가 다시 좁혀 점포 원 사이의 좁은 틈을 메움
+    2. min_part_m2(m²)보다 작은 조각과 구멍을 뺌 (가장 큰 조각은 늘 남김)
+    3. simplify_m(m)로 단순화하고 경위도로 바꿈
+    """
+    from shapely import wkt as shapely_wkt
+    from shapely.geometry import MultiPolygon, Polygon, mapping
+    spec = get(cfg, "web.map.overview_outline")
+    shapes = []
+    for geometry_wkt in markets["geometry_wkt"]:
+        closed = shapely_wkt.loads(geometry_wkt).buffer(spec["close_m"]).buffer(-spec["close_m"])
+        parts = sorted(getattr(closed, "geoms", [closed]), key=lambda part: -part.area)
+        kept = [Polygon(part.exterior, [hole for hole in part.interiors if Polygon(hole).area >= spec["min_part_m2"]])
+                for position, part in enumerate(parts) if position == 0 or part.area >= spec["min_part_m2"]]
+        shapes.append(MultiPolygon(kept).simplify(spec["simplify_m"]))
+    lonlat = gpd.GeoSeries(shapes, crs=get(cfg, "market_area.crs")).to_crs("EPSG:4326")
+    return {market_id: mapping(shape) for market_id, shape in zip(markets["market_id"], lonlat)}
+
+
+def _web_units(cfg: dict, units: pd.DataFrame, comp: pd.DataFrame, kind: str, labels: dict | None = None) -> dict:
     """
     단위(상권 또는 행정동)의 경계와 업종 묶음 구성을 웹 모양으로 만듦
     입력: cfg 설정(market_area.crs) / units 단위 표(market_id·region·n_store·geometry_wkt, 행정동이면 name) /
-       comp 단위 × 묶음 구성(market_id·bundle·share(지역 묶음 매출 중 몫)·n_store) / kind "market"(라벨 = 번호 + 1) 또는 "dong"(라벨 = 행정동 이름)
+       comp 단위 × 묶음 구성(market_id·bundle·share(지역 묶음 매출 중 몫)·n_store) / kind "market" 또는 "dong"(라벨 = 행정동 이름) /
+       labels 상권이면 web_market_labels 결과 (라벨 = "<주 행정동> 상권 <번호>")
     출력: dict — markets_geo(경위도 GeoJSON: market_id·region·n_store·label·name·lon·lat(대표점)), market_comp(단위 → 묶음 → n(점포 수)·share)
     알고리즘
     1. 경계를 경위도로 바꾸고 단순화한 뒤 라벨과 대표점 좌표를 붙임
@@ -2529,8 +2583,8 @@ def _web_units(cfg: dict, units: pd.DataFrame, comp: pd.DataFrame, kind: str) ->
                            crs=get(cfg, "market_area.crs")).to_crs("EPSG:4326")
     geo["geometry"] = geo.geometry.simplify(0.00001)
     if kind == "market":
-        geo["label"] = geo["market_id"].str.split("_").str[-1].astype(int).map(lambda i: f"{i + 1}")
-        geo["name"] = "상권 " + geo["label"]
+        geo["label"] = geo["market_id"].map(lambda market_id: f"{labels[market_id][0]} 상권 {labels[market_id][1]}")
+        geo["name"] = geo["label"]
     else:
         geo["label"] = units["name"]
         geo["name"] = units["name"]
@@ -2572,12 +2626,13 @@ def _web_curves(cfg: dict, X: dict) -> dict:
     return out
 
 
-def _web_dong_pieces(cfg: dict, pieces: pd.DataFrame, dong_markets: pd.DataFrame, markets: pd.DataFrame) -> dict:
+def _web_dong_pieces(cfg: dict, pieces: pd.DataFrame, dong_markets: pd.DataFrame, markets: pd.DataFrame, labels: dict) -> dict:
     """
     행정동마다 그 안의 상권 조각 목록을 웹 모양으로 만듦 (날짜로 보기의 행정동 확대 화면)
     입력: cfg 설정(market_area.crs, web.map.min_piece_m2) / pieces 조각 × 묶음 몫(dong_piece_shares) / dong_markets 행정동 단위 표(geometry_wkt) /
-       markets 상권 표(main 상권 정의, geometry_wkt)
-    출력: dict {행정동 id: [{market_id, label, area_m2, n_store(조각 안 묶음 점포 수), lon·lat(조각 대표점 경위도), share{묶음: 지역 묶음 매출 중 몫}}]} — 상권 라벨 순
+       markets 상권 표(main 상권 정의, geometry_wkt) / labels 상권 화면 이름(web_market_labels 결과)
+    출력: dict {행정동 id: [{market_id, label(상권 화면 이름), area_m2, n_store(조각 안 묶음 점포 수), lon·lat(조각 대표점 경위도), share{묶음: 지역 묶음 매출 중 몫}}]}
+       — 상권 화면 이름 순(주 행정동, 번호)
     알고리즘
     1. 같은 지역의 행정동 경계와 상권 경계가 min_piece_m2 이상 겹치는 조각과, 점포로 몫을 낸 조각(pieces)을 모음
     2. 조각(경계의 겹침, 겹침이 없으면 상권)의 대표점을 경위도로 바꿈 (화면이 라벨을 놓는 곳)
@@ -2598,7 +2653,7 @@ def _web_dong_pieces(cfg: dict, pieces: pd.DataFrame, dong_markets: pd.DataFrame
                 keys.add((dong_id, market_id))
     # 2) 대표점
     found = []
-    for dong_id, market_id in sorted(keys, key=lambda key: (key[0], int(key[1].split("_")[-1]))):
+    for dong_id, market_id in sorted(keys, key=lambda key: (key[0], labels[key[1]])):
         overlap = dong_shapes[dong_id][1].intersection(market_shapes[market_id][1])
         point = overlap.representative_point() if not overlap.is_empty else market_shapes[market_id][1].representative_point()
         found.append((dong_id, market_id, float(overlap.area), point))
@@ -2607,7 +2662,7 @@ def _web_dong_pieces(cfg: dict, pieces: pd.DataFrame, dong_markets: pd.DataFrame
     out = {}
     for (dong_id, market_id, area, _), point in zip(found, lonlat):
         key = (dong_id, market_id)
-        out.setdefault(dong_id, []).append({"market_id": market_id, "label": str(int(market_id.split("_")[-1]) + 1), "area_m2": round(area),
+        out.setdefault(dong_id, []).append({"market_id": market_id, "label": f"{labels[market_id][0]} 상권 {labels[market_id][1]}", "area_m2": round(area),
                                             "n_store": int(stores_of.get(key, 0)), "lon": round(point.x, 6), "lat": round(point.y, 6),
                                             "share": {bundle: round(float(value), 9) for bundle, value in share_of.get(key, {}).items()}})
     return out
@@ -2619,12 +2674,13 @@ def web_data(cfg: dict, X: dict) -> dict:
     입력: cfg 설정(market_area, web, weather.stations 등) / X web_extra(cfg) 결과(행정동 층·상권 조각, 곡선 표, 더미 필드)
     출력: dict (JSON용) — meta(기간·금액 단위 만 원·화면 필드와 모형 이름·재생·지도 설정), days(184일 날짜), regions, groups(웹 업종 묶음),
        weather(지역 → 날마다 일최고기온 ℃·일강수량 mm·1시간 최대 mm·폭염일·강수일·강한 비·쉬는 날 0/1), region_daily(지역 → 묶음 → 날마다 만 원),
-       markets(상권 경계·구성), dongs(행정동 경계·구성·상권 조각 pieces), stores(지역 → 점포 경위도 × 10만·행정동 번호), stations, curves
+       markets(상권 경계·구성·지역 전체 지도용 테두리 outlines), dongs(행정동 경계·구성·상권 조각 pieces), stores(지역 → 점포 경위도 × 10만·행정동 번호), stations, curves
     알고리즘
     1. 02 노트북 날씨 표로 지역마다 날마다 기온·강수·이상기상·쉬는 날 목록을 만듦
     2. 카드 행을 웹 업종 묶음(상권 추정 제외 업종 포함)으로 나눠 지역 날마다 매출(만 원)을 만듦
-    3. 상권(08 노트북의 구성)과 행정동(X의 구성)의 경계·구성을 _web_units로, 행정동 안 상권 조각을 _web_dong_pieces로 만듦
-    4. 상가정보 main_snapshot 점포의 경위도와 행정동 번호(dongs.markets_geo의 순서, 행정동 확대 화면의 점포 점), 지하철·철도역, 곡선 표(_web_curves)를 붙임
+    3. 상권 화면 이름(web_market_labels)을 정하고, 상권(08 노트북의 구성)과 행정동(X의 구성)의 경계·구성을 _web_units로,
+       지역 전체 지도용 상권 테두리를 web_market_outlines로, 행정동 안 상권 조각을 _web_dong_pieces로 만듦
+    4. 상가정보 main_snapshot 점포의 경위도와 행정동 번호(dongs.markets_geo의 순서, 행정동 확대 화면의 점포 점), 지하철·철도역(web_stations), 곡선 표(_web_curves)를 붙임
     5. 화면 필드와 모형 이름을 적고 _jsonable로 바꿈
     """
     cal = calendar_build(cfg)
@@ -2651,9 +2707,11 @@ def web_data(cfg: dict, X: dict) -> dict:
     # 3) 상권(밀집 중심, 08 노트북)과 행정동 층·상권 조각
     definition = market_definitions(cfg)["main"]
     market_tables = market_set_tables(cfg, "main", definition["main"])
-    markets = {"label": get(cfg, "web.market_names")["main"], **_web_units(cfg, market_tables["markets"], market_tables["composition"], "market")}
+    labels = web_market_labels(cfg, market_tables["markets"], X["dong_stores"], X["dong_markets"])
+    markets = {"label": get(cfg, "web.market_names")["main"], **_web_units(cfg, market_tables["markets"], market_tables["composition"], "market", labels),
+               "outlines": web_market_outlines(cfg, market_tables["markets"])}
     dongs = _web_units(cfg, X["dong_markets"], X["dong_comp"], "dong")
-    dongs["pieces"] = _web_dong_pieces(cfg, X["pieces"], X["dong_markets"], market_tables["markets"])
+    dongs["pieces"] = _web_dong_pieces(cfg, X["pieces"], X["dong_markets"], market_tables["markets"], labels)
     # 4) 점포 경위도 × 10만(정수)과 행정동 번호 (dongs.markets_geo.features의 순서). 행정동 경계에 없는 점포는 −1
     stores_table = processed("stores06")
     stores_table = stores_table[stores_table["snapshot"].eq(snap)].sort_values(["region"], kind="stable").reset_index(drop=True)
@@ -2681,23 +2739,31 @@ def web_data(cfg: dict, X: dict) -> dict:
         "days": days, "regions": regions,
         "groups": [{"id": k, "name": v, "market": k != WEB_OTHER} for k, v in group_names.items()],
         "weather": weather, "region_daily": region_daily, "markets": markets, "dongs": dongs, "stores": stores,
-        "stations": web_stations(cfg), "curves": curves,
+        "stations": web_stations(cfg, X["dong_markets"]), "curves": curves,
     })
 
 
-def web_stations(cfg: dict) -> dict:
+def web_stations(cfg: dict, dong_markets: pd.DataFrame) -> dict:
     """
-    지하철·철도역 위치를 지역마다 모음 (공식 데이터셋 15, OpenStreetMap 2025-12-31 자료, 행정동 확대 지도에 표시)
-    입력: cfg 설정(web.stations.merge_same_name_m, region.boundary_sgg_map)
+    지하철·철도역 위치를 지역마다 모음 (공식 데이터셋 15, OpenStreetMap 2025-12-31 자료, 확대한 지도에 표시)
+    입력: cfg 설정(web.stations.merge_same_name_m·max_outside_m, region.boundary_sgg_map, market_area.crs) /
+       dong_markets 행정동 단위 표(region·geometry_wkt, market_area.crs) — 지역 경계 = 그 지역 행정동 전체
     출력: dict {지역: [{name, lon, lat(경위도, 소수 6자리), n(합친 점 수)}]} — 이름·경도 순. 자료가 있는 지역은 강남·춘천뿐(경기 9개 시는 없음)
     알고리즘
     1. 압축 안의 시군구별 GeoJSON을 읽어 점을 EPSG:5179(m)로 바꿈
     2. 이름이 같은 점을 merge_same_name_m(m) 안이면 한 무리로 묶음 (OpenStreetMap은 같은 역을 노선·승강장마다 따로 찍음)
-    3. 무리마다 평균 위치를 경위도로 되돌리고 점 수를 셈
+    3. 무리마다 평균 위치를 구하고, 지역 경계에서 max_outside_m(m)보다 먼 역은 뺌 (경계 도로 위 역은 남고 강 건너 역은 빠짐)
+    4. 경위도로 되돌리고 점 수를 셈
     """
     from pyproj import Transformer
+    from shapely import wkt as shapely_wkt
+    from shapely.geometry import Point
+    from shapely.ops import unary_union
     d = get(cfg, "web.stations.merge_same_name_m")
+    max_outside = get(cfg, "web.stations.max_outside_m")
     sgg = get(cfg, "region.boundary_sgg_map")
+    assert get(cfg, "market_area.crs") == "EPSG:5179", "역 거리는 EPSG:5179(m)에서 잰다"
+    areas = {region: unary_union([shapely_wkt.loads(w) for w in q["geometry_wkt"]]) for region, q in dong_markets.groupby("region")}
     to, back = Transformer.from_crs(4326, 5179, always_xy=True), Transformer.from_crs(5179, 4326, always_xy=True)
     out = {}
     with zipfile.ZipFile(paths()["raw"]["stations"]) as zf:
@@ -2715,7 +2781,10 @@ def web_stations(cfg: dict) -> dict:
                     g = next((g for g in groups if np.hypot(*(np.mean(g, axis=0) - np.array(p_))) <= d), None)
                     (g.append(p_) if g is not None else groups.append([p_]))
                 for g in groups:
-                    lon, lat = back.transform(*np.mean(g, axis=0))
+                    x, y = np.mean(g, axis=0)
+                    if areas[region].distance(Point(x, y)) > max_outside:
+                        continue
+                    lon, lat = back.transform(x, y)
                     rows.append({"name": nm, "lon": round(float(lon), 6), "lat": round(float(lat), 6), "n": len(g)})
             out[region] = sorted(rows, key=lambda r: (r["name"], r["lon"]))
     return out

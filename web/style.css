@@ -1,5 +1,5 @@
 /* 이상기상과 상권 매출 웹페이지 (날짜로 보기 화면 하나): 왼쪽 조작부 + 오른쪽 작업 공간 */
-:root{--ink:#18323c;--muted:#788b8d;--line:#dce6e3;--paper:#fff;--bg:#f3f6f3;--teal:#227f77;--down:#b75349;--up:#267f6b;--soft:#fafcf9}
+:root{--ink:#18323c;--muted:#788b8d;--line:#dce6e3;--paper:#fff;--bg:#f3f6f3;--teal:#227f77;--down:#b75349;--up:#2a68b8;--soft:#fafcf9}
 *{box-sizing:border-box}
 body{margin:0;color:var(--ink);background:var(--bg);font:14px/1.55 "Noto Sans KR","Malgun Gothic",system-ui,sans-serif}
 button,input{font:inherit}
@@ -68,28 +68,33 @@ input[type=range]{width:100%;accent-color:var(--ink)}
 .stage.dragging,.stage.dragging *{cursor:grabbing}
 .view-detail .stage{height:440px}
 .scope{padding:8px 16px;border-top:1px solid #edf1ee;color:var(--muted);font-size:10px}
+.colorkey{display:flex;align-items:center;gap:10px;padding:8px 16px;border-top:1px solid #edf1ee;color:var(--muted);font-size:10px}
+.colorkey[hidden]{display:none}
+.keyscale{display:flex;flex-direction:column;gap:2px;width:190px;max-width:60%}
+.keybar{height:8px;border-radius:4px;border:1px solid #0000001a}
+.keylabels{display:flex;justify-content:space-between;color:#5f6a6d}
 .surface{stroke:#fff;stroke-width:1.2;vector-effect:non-scaling-stroke;cursor:pointer}
-.surface:hover{stroke:#1c4945;stroke-width:2}
+.surface:hover{stroke:#2a3033;stroke-width:2}
 .surface.quiet{cursor:default}
 .surface.quiet:hover{stroke:#fff;stroke-width:1.2}
-.slab{fill:#c2cec8;stroke:#c2cec8;stroke-width:1.2;vector-effect:non-scaling-stroke}
+.slab{fill:#c6cacb;stroke:#c6cacb;stroke-width:1.2;vector-effect:non-scaling-stroke}
 .dong-label{cursor:pointer}
-.dong-label rect{fill:white;stroke:#d8e3dc;stroke-width:.6;opacity:.95}
-.dong-label .name{font-size:9px;fill:#71877e}
-.dong-label .value{font-size:10px;font-weight:700;fill:#244d46}
-.leader{stroke:#b1c0b5;stroke-width:.7;pointer-events:none}
+.dong-label rect{fill:white;stroke:#d5d9da;stroke-width:.6;opacity:.95}
+.dong-label .name{font-size:9px;fill:#6b7275}
+.dong-label .value{font-size:10px;font-weight:700;fill:#1f2a2e}
+.leader{stroke:#b4babb;stroke-width:.7;pointer-events:none}
 .market{fill:#27a19c;fill-opacity:.16;stroke:#16858c;stroke-width:1.2;vector-effect:non-scaling-stroke;cursor:pointer}
-.market.overview{fill:#fff;fill-opacity:.38;stroke:#1d4c47;stroke-width:.9}
+.market.overview{fill:#fff;fill-opacity:.38;stroke:#3a4246;stroke-width:.9}
 .market:hover,.market.selected{fill-opacity:.4;stroke:#113b49;stroke-width:2.2}
-.market.overview:hover{fill-opacity:.65;stroke:#113b49;stroke-width:1.6}
+.market.overview:hover{fill-opacity:.65;stroke:#1f2a2e;stroke-width:1.6}
 .marker{fill:none;stroke:#d99047;stroke-opacity:.65;stroke-width:2.6;stroke-linecap:round;vector-effect:non-scaling-stroke;pointer-events:none}
-.marketname{font-size:10px;fill:#12646d;font-weight:700;paint-order:stroke;stroke:white;stroke-width:3;pointer-events:none}
+.marketname{font-size:10px;fill:#2a3033;font-weight:700;paint-order:stroke;stroke:white;stroke-width:3;pointer-events:none}
 .station{fill:#7253a8;stroke:white;stroke-width:1}
 .stationname{font-size:8px;fill:#7253a8;paint-order:stroke;stroke:white;stroke-width:2;pointer-events:none}
 .context-dong{fill:#f0f1ee;stroke:#c4ccc6;stroke-width:1;vector-effect:non-scaling-stroke}
 .context-market{fill:#bec5c0;fill-opacity:.35;stroke:#929e95;stroke-width:1;vector-effect:non-scaling-stroke;pointer-events:none}
 .context-name{fill:#8a948c;font-size:10px;paint-order:stroke;stroke:#fff;stroke-width:2;pointer-events:none}
-.selected-boundary{fill:none;stroke:#3d675a;stroke-width:1.8;vector-effect:non-scaling-stroke;pointer-events:none}
+.selected-boundary{fill:none;stroke:#2f3638;stroke-width:1.8;vector-effect:non-scaling-stroke;pointer-events:none}
 .north-axis{fill:#617469;font-size:10px;pointer-events:none}
 
 /* 상세 카드 (업종 구성과 추정 매출) */

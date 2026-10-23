@@ -57,16 +57,28 @@ function dateLabel(day) {
   return `${DAYS[day]} (${WEEK[date.getDay()]})`;
 }
 
-// ------------------------------------------------------------------ 색 (기준 = 청록 농도, 감소 = 빨강, 증가 = 청록)
-const NEUTRAL = [237, 243, 237];
-const BASE_COLOR = [92, 150, 139];
-const DOWN_COLOR = [202, 106, 91];
-const UP_COLOR = [59, 146, 126];
-const FLAT_COLOR = [115, 164, 145];
-function mixColor(target, amount) { return `rgb(${NEUTRAL.map((v, i) => Math.round(v + (target[i] - v) * amount)).join(",")})`; }
-function amountFill(value, max, target = BASE_COLOR) {   // 금액의 크기 → 농도 (제곱근 눈금)
+// ------------------------------------------------------------------ 색: 왼쪽 지도 = 그날 매출 크기(청록 한 색 농도), 오른쪽 지도 = 행정동 변화율(감소 빨강 ↔ 0 회색 ↔ 증가 파랑)
+// 두 지도의 색은 뜻이 달라 겹치지 않게 한다 (증가에 청록을 쓰지 않음). 빨강·파랑 쌍은 색각이상에서도 갈린다
+const NEUTRAL = [237, 243, 237];                           // 매출 0 쪽 끝
+const BASE_COLOR = [92, 150, 139];                         // 매출 많은 쪽 끝 (청록)
+const MIDPOINT = [240, 239, 236];                          // 변화 없음 (회색)
+const DOWN_COLOR = [227, 73, 72];                          // 감소 끝 (빨강)
+const UP_COLOR = [42, 120, 214];                           // 증가 끝 (파랑)
+const rgb = (color) => `rgb(${color.map(Math.round).join(",")})`;
+const blend = (from, to, amount) => from.map((v, i) => v + (to[i] - v) * amount);
+function mixColor(target, amount) { return rgb(blend(NEUTRAL, target, amount)); }
+function amountFill(value, max) {   // 금액의 크기 → 청록 농도 (제곱근 눈금: 0 = 연한 바탕, max = 80% 농도)
   if (value == null || !Number.isFinite(value)) return "#e3e7e3";
-  return mixColor(target, Math.sqrt(Math.max(0, value) / (max || 1)) * 0.8);
+  return mixColor(BASE_COLOR, Math.sqrt(Math.max(0, value) / (max || 1)) * 0.8);
+}
+function changeFill(rate, scale, strength = 0.85) {   // 변화율(%) → 감소 빨강 ↔ 0 회색 ↔ 증가 파랑 (선형, ±scale%에서 strength 농도)
+  if (rate == null || !Number.isFinite(rate)) return "#e3e7e3";
+  const t = Math.max(-1, Math.min(1, rate / scale));
+  return rgb(blend(MIDPOINT, t < 0 ? DOWN_COLOR : UP_COLOR, Math.abs(t) * strength));
+}
+function colorKey(title, stops, labels) {   // 색 범례 막대: stops = 왼쪽 → 오른쪽 색, labels = [왼쪽, 가운데, 오른쪽] 글
+  return `<span>${title}</span><span class="keyscale"><span class="keybar" style="background:linear-gradient(90deg,${stops.join(",")})"></span>` +
+    `<span class="keylabels">${labels.map((text) => `<span>${text}</span>`).join("")}</span></span>`;
 }
 // 업종 색: 지도 상권 색·업종 표·구성 막대가 같은 색을 쓴다 (data.js groups 순서)
 const INDUSTRY_PALETTE = ["#278d85", "#bf9966", "#8d79ac", "#d68165", "#6f9fbb", "#9ba956", "#a38369", "#63a99c", "#c19bbb", "#7b96a1", "#af9763", "#7d89bb", "#ab735f",
@@ -235,7 +247,8 @@ function pickable(node, label, onPick) {   // onPick(누른 사건, 키보드로
   node.onkeydown = (e) => { if (e.key === "Enter") onPick(null); };
 }
 const textWidth = (text, size) => [...text].reduce((total, ch) => total + (ch.charCodeAt(0) > 0x1100 ? 1 : 0.6) * size, 0);   // 글자 폭 어림 (한글 = 글자 크기, 그 밖 = 0.6배)
-const freeBox = (box, taken) => !taken.some((t) => box[0] < t[2] && box[2] > t[0] && box[1] < t[3] && box[3] > t[1]);
+const LABEL_GAP = 2;                                       // 글자 상자 사이 최소 여백 (화면 좌표)
+const freeBox = (box, taken) => !taken.some((t) => box[0] < t[2] + LABEL_GAP && box[2] > t[0] - LABEL_GAP && box[1] < t[3] + LABEL_GAP && box[3] > t[1] - LABEL_GAP);
 const boxInside = (box) => box[0] >= 0 && box[1] >= 0 && box[2] <= MAP_W && box[3] <= MAP_H;   // 글자 상자가 지도 안에 다 들어감
 function drawMarketNames(layer, items, screen, taken, always) {   // 상권 이름 [글, 경위도]: 화면 밖은 뺌. always가 아니면 지도 끝에 걸리거나 다른 글자와 겹치는 이름도 뺌
   for (const [text, point] of items) {
@@ -249,14 +262,23 @@ function drawMarketNames(layer, items, screen, taken, always) {   // 상권 이�
     layer.append(node);
   }
 }
-function drawStations(layer, region, screen, taken) {   // 역: 화면 안의 역은 행정동 밖이어도 모두 그림. 역 이름은 지도 안에 다 들고 다른 글자와 겹치지 않을 때만
+function drawStationMarks(layer, region, screen, taken) {   // 역 네모: 화면 안의 역은 행정동 밖이어도 모두 그리고, 네모 자리는 뒤에 놓는 글자가 피함. 돌려줌: [화면 좌표, 역 이름, 네모 상자]
+  const shown = [];
   for (const station of D.stations[region] || []) {
     const q = screen([station.lon, station.lat]);
     if (!inside(q)) continue;
     const name = station.name + "역";
     layer.append(svgTitle(svgEl("rect", { x: (q[0] - 4).toFixed(1), y: (q[1] - 4).toFixed(1), width: 8, height: 8, rx: 2, class: "station" }), name));
+    const mark = [q[0] - 4, q[1] - 4, q[0] + 4, q[1] + 4];
+    taken.push(mark);
+    shown.push([q, name, mark]);
+  }
+  return shown;
+}
+function drawStationNames(layer, shown, taken) {   // 역 이름: 지도 안에 다 들고 다른 글자·네모와 겹치지 않을 때만 (제 네모는 빼고 봄)
+  for (const [q, name, mark] of shown) {
     const box = [q[0] + 5, q[1] - 13, q[0] + 7 + textWidth(name, 8), q[1] - 2];
-    if (!boxInside(box) || !freeBox(box, taken)) continue;
+    if (!boxInside(box) || !freeBox(box, taken.filter((t) => t !== mark))) continue;
     taken.push(box);
     const text = svgEl("text", { x: (q[0] + 6).toFixed(1), y: (q[1] - 5).toFixed(1), class: "stationname" });
     text.textContent = name;
@@ -349,7 +371,8 @@ for (const [dongId, pieces] of Object.entries(DONGS.pieces)) for (const p of pie
 }
 function drawOverview(svgId, view) {
   // view: region, fill(행정동 id), labelLines(id) → [이름, 값], tooltip(id), onPick(행정동 id), onPickMarket(상권 id, 행정동 id)
-  // 상권은 한 가지 모양(흰 채움 + 진한 테두리)으로 그린다: 바탕 색이 행정동 매출 농도라 업종 색을 겹치지 않는다. 상권을 누르면 누른 자리의 행정동을 연다 (키보드로 고르면 marketHome)
+  // 상권은 한 가지 모양(흰 채움 + 진회색 테두리)으로 그린다: 바탕 색이 행정동 값이라 업종 색을 겹치지 않는다. 모양은 그림용 테두리(markets.outlines, 점포 원 사이 틈을 메운 것)
+  // 상권을 누르면 누른 자리의 행정동을 연다 (키보드로 고르면 marketHome)
   const svg = $(svgId);
   svg.replaceChildren();
   const project = overviewProjection(view.region);
@@ -369,23 +392,28 @@ function drawOverview(svgId, view) {
     const id = f.properties.market_id;
     const home = marketHome[id]?.dong;
     const industry = dominantIndustry(id);
-    const path = svgEl("path", { d: pathOf(f.geometry, project), class: "market overview", "fill-rule": "evenodd" });
+    const path = svgEl("path", { d: pathOf(MARKETS.outlines[id] || f.geometry, project), class: "market overview", "fill-rule": "evenodd" });
     if (home) {
-      pickable(path, `상권 ${f.properties.label} · 대표 업종 ${shortName(industry)}`, (e) => {
+      pickable(path, `${f.properties.label} · 대표 업종 ${shortName(industry)}`, (e) => {
         const under = e && document.elementsFromPoint(e.clientX, e.clientY).find((node) => node.getAttribute?.("data-dong"));
         view.onPickMarket(id, under ? under.getAttribute("data-dong") : home);
       });
     }
-    marketLayer.append(svgTitle(path, `상권 ${f.properties.label} · 원래 상권 전체 대표 업종: ${shortName(industry)} · 누르면 누른 자리의 행정동 확대`));
+    marketLayer.append(svgTitle(path, `${f.properties.label} · 원래 상권 전체 대표 업종: ${shortName(industry)} · 누르면 누른 자리의 행정동 확대`));
   }
   world.append(marketLayer);
   const overlay = svgEl("g");
   svg.append(slab, world, overlay);
   mapLayers[svgId] = { project, worlds: [[slab, "translate(0,6) "], [world, ""]], markets: marketLayer, overlay, drawOverlay: (layer, screen) => {
-    const taken = drawDongLabels(layer, dongs, screen, view);
+    // 자리 잡는 순서: 행정동 이름표 → 역 네모 → 상권 이름 → 역 이름(station_names 배율부터). 그리는 순서는 행정동 이름표가 맨 위
+    const under = svgEl("g");
+    const top = svgEl("g");
+    layer.append(under, top);
+    const taken = drawDongLabels(top, dongs, screen, view);
     if (zoom.k < ZOOM.markets) return;
-    drawStations(layer, view.region, screen, taken);
-    drawMarketNames(layer, markets.map((f) => ["상권 " + f.properties.label, [f.properties.lon, f.properties.lat]]), screen, taken, false);
+    const shown = drawStationMarks(under, view.region, screen, taken);
+    drawMarketNames(under, markets.map((f) => [f.properties.label, [f.properties.lon, f.properties.lat]]), screen, taken, false);
+    if (zoom.k >= ZOOM.station_names) drawStationNames(under, shown, taken);
   } };
 }
 function drawDongLabels(layer, dongs, screen, view) {   // 행정동 이름표: 서로 겹치지 않게 밀어 내고 지시선으로 잇는다. 돌려줌: 이름표 상자들 (다른 글자가 피할 자리)
@@ -455,7 +483,7 @@ function drawDetail(svgId, view) {
   for (const f of neighbors) world.append(svgEl("path", { d: pathOf(f.geometry, project), class: "context-dong", "fill-rule": "evenodd" }));
   for (const f of featuresOf(MARKETS, view.region)) {
     world.append(svgTitle(svgEl("path", { d: pathOf(f.geometry, project), class: "context-market", "fill-rule": "evenodd" }),
-      `원래 상권 ${f.properties.label} · 선택 동 밖은 회색`));
+      `${f.properties.label} (원래 상권 전체) · 선택 동 밖은 회색`));
   }
   world.append(svgEl("path", { d: dongPath, fill: view.tint, class: "surface quiet", "fill-rule": "evenodd" }));
   const group = svgEl("g", { "clip-path": `url(#${svgId}-clip)` });
@@ -479,8 +507,8 @@ function drawDetail(svgId, view) {
     path.style.stroke = industryColor(industry);
     path.style.fillOpacity = selected ? ".65" : ".38";
     if (view.industry && view.industry !== industry) path.style.opacity = ".15";
-    pickable(path, `상권 ${piece.label} · 대표 업종 ${shortName(industry)}`, () => view.onPickMarket(piece.market_id));
-    group.append(svgTitle(path, `상권 ${piece.label} · 원래 상권 전체 대표 업종: ${shortName(industry)} · 누르면 상권 표`));
+    pickable(path, `${piece.label} · 대표 업종 ${shortName(industry)}`, () => view.onPickMarket(piece.market_id));
+    group.append(svgTitle(path, `${piece.label} · 원래 상권 전체 대표 업종: ${shortName(industry)} · 누르면 상권 표`));
   }
   world.append(group);
   world.append(svgEl("path", { d: dongPath, class: "selected-boundary", "fill-rule": "evenodd" }));
@@ -492,10 +520,13 @@ function drawDetail(svgId, view) {
   axis.append(north);
   svg.append(defs, world, overlay, axis);
   mapLayers[svgId] = { project, worlds: [[world, ""]], markets: null, overlay, drawOverlay: (layer, screen) => {
-    // 글자 순서: 상권 조각 이름(늘 그림) → 역 → 인접 행정동 이름 (앞 글자와 겹치면 뺌)
+    // 자리 잡는 순서: 상권 조각 이름(늘 그림, 맨 위) → 역 네모 → 역 이름 → 인접 행정동 이름 (앞 글자와 겹치면 뺌)
+    const under = svgEl("g");
+    const top = svgEl("g");
+    layer.append(under, top);
     const taken = [];
-    drawMarketNames(layer, pieces.filter((p) => featureById[p.market_id]).map((p) => ["상권 " + p.label, [p.lon, p.lat]]), screen, taken, true);
-    drawStations(layer, view.region, screen, taken);
+    drawMarketNames(top, pieces.filter((p) => featureById[p.market_id]).map((p) => [p.label, [p.lon, p.lat]]), screen, taken, true);
+    drawStationNames(under, drawStationMarks(under, view.region, screen, taken), taken);
     for (const f of neighbors) {
       const q = screen([f.properties.lon, f.properties.lat]);
       const half = textWidth(f.properties.name, 10) / 2;
@@ -504,7 +535,7 @@ function drawDetail(svgId, view) {
       taken.push(box);
       const name = svgEl("text", { x: q[0].toFixed(1), y: q[1].toFixed(1), class: "context-name", "text-anchor": "middle" });
       name.textContent = f.properties.name;
-      layer.append(name);
+      under.append(name);
     }
   } };
 }
@@ -543,7 +574,7 @@ function renderDetail(view) {
   const pieces = `<div class="market-tip">표의 색은 구성 막대와 지도 상권의 대표 업종 색입니다. 업종을 누르면 그 업종이 대표인 상권이 강조됩니다.</div>
       <div class="marketinfo">${view.marketInfo}</div><div class="market-list-caption">색 = 원래 상권 전체의 점포 수 기준 대표 업종</div>
       <div class="marketlist">${view.pieces.map((p) => { const industry = dominantIndustry(p.market_id);
-        return `<button data-market="${p.market_id}" class="${view.selectedMarket === p.market_id ? "on" : ""}">${swatch(industryColor(industry))}상권 ${p.label} · ${shortName(industry)}</button>`; }).join("")}</div>`;
+        return `<button data-market="${p.market_id}" class="${view.selectedMarket === p.market_id ? "on" : ""}">${swatch(industryColor(industry))}${p.label} · ${shortName(industry)}</button>`; }).join("")}</div>`;
   el.innerHTML = `<div class="detailhead"><div><h2>${view.title}</h2><p>${view.subtitle}</p></div><span class="quiet">${view.badge}</span></div>${scope}
     <div class="composition"><div class="bars">${bars}</div></div>
     <div class="detailtools"><div class="ratios"><button data-ratio="store" class="${view.ratio === "store" ? "on" : ""}">점포 비중</button>
@@ -659,9 +690,11 @@ function update() {
   $("rightTotal").textContent = money(shown.base + shown.change);
   $("baseWeather").innerHTML = `${temperature(actual.temp)}<br>${rainText(actual.rain)}`;
   $("newWeather").innerHTML = `${temperature(scenario.temp)}<br>${rainText(scenario.rain)}`;
-  // 지도: 왼쪽 = 그날 매출 농도, 오른쪽 = 바꾼 매출 농도 × 증감 색 (두 지도 같은 눈금)
-  const max = Math.max(...Object.values(rows).flatMap((r) => [r.base, r.base + r.change]), 1e-9);
-  const changedFill = (r) => amountFill(r.base + r.change, max, r.change < -1e-9 ? DOWN_COLOR : r.change > 1e-9 ? UP_COLOR : FLAT_COLOR);
+  // 지도: 왼쪽 = 그날 매출 크기(청록 농도, 끝 = 가장 많은 행정동), 오른쪽 = 행정동 변화율(눈금 끝 ±scale% = max(change_color_min_pct, 가장 큰 변화율 크기))
+  const max = Math.max(...Object.values(rows).map((r) => r.base), 1e-9);
+  const scale = Math.max(MAP_SETTINGS.change_color_min_pct, ...Object.values(rows).map((r) => Math.abs(r.rate ?? 0)));
+  $("keyBase").hidden = !!state.dong;
+  $("keyScenario").hidden = !!state.dong;
   document.querySelector("main").classList.toggle("view-detail", !!state.dong);
   const zoomKey = region + "|" + (state.dong || "");
   if (zoom.key !== zoomKey) Object.assign(zoom, { k: 1, x: 0, y: 0, key: zoomKey });
@@ -670,7 +703,7 @@ function update() {
     const common = { region, dongId: state.dong, selectedMarket: state.piece, industry: state.industry,
       onPickMarket: (id) => { Object.assign(state, { piece: id, scope: "market", industry: null }); update(); setHash(); } };
     drawDetail("mapBase", { ...common, tint: mixColor(BASE_COLOR, 0.12) });
-    drawDetail("mapScenario", { ...common, tint: mixColor(r.change < 0 ? DOWN_COLOR : UP_COLOR, 0.12) });
+    drawDetail("mapScenario", { ...common, tint: changeFill(r.rate, scale, 0.3) });
     $("legend").textContent = "상권 색 = 대표 업종(표) · 회색 = 인접 · 주황 점 = 점포 · 보라 = 역 · 북쪽 고정";
     $("scopeBase").textContent = "같은 축·같은 범위 고정 · 선택 동 밖은 회색";
     $("scopeScenario").textContent = "상권 전체 경계 유지 · 업종 표 색과 같음";
@@ -684,11 +717,13 @@ function update() {
     };
     drawOverview("mapBase", { region, fill: (id) => amountFill(rows[id].base, max), labelLines: (id) => [unitName(id), money(rows[id].base)],
       tooltip: (id) => `${unitName(id)} · ${money(rows[id].base)}`, onPick: pick, onPickMarket: pickMarket });
-    drawOverview("mapScenario", { region, fill: (id) => changedFill(rows[id]), labelLines: (id) => [unitName(id), money(rows[id].base + rows[id].change)],
+    drawOverview("mapScenario", { region, fill: (id) => changeFill(rows[id].rate, scale), labelLines: (id) => [unitName(id), money(rows[id].base + rows[id].change)],
       tooltip: (id) => `${unitName(id)} · ${money(rows[id].base + rows[id].change)} (${money(rows[id].change, true)}, ${percent(rows[id].rate, 2)})`, onPick: pick, onPickMarket: pickMarket });
     $("legend").innerHTML = `행정동을 누르면 상권 확대<br>${formatNumber(ZOOM.markets, 1)}배 넘게 키우면 상권·역 표시`;
-    $("scopeBase").textContent = "분석 업종 13개 · 그날 추정 매출(색이 진할수록 많음) · 원 가정";
-    $("scopeScenario").textContent = "같은 눈금 · 감소 빨강 / 증가 청록";
+    $("scopeBase").textContent = "분석 업종 13개 · 색 = 그날 추정 매출(진할수록 많음) · 원 가정";
+    $("scopeScenario").textContent = "색 = 행정동별 변화율 (감소 빨강 · 변화 없음 회색 · 증가 파랑) · 이름표 = 바꾼 날씨의 매출";
+    $("keyBase").innerHTML = colorKey("그날 매출", [0, 0.25, 0.5, 0.75, 1].map((f) => amountFill(f * max, max)), ["0", money(max / 2), money(max)]);
+    $("keyScenario").innerHTML = colorKey("변화율", [-1, -0.5, 0, 0.5, 1].map((f) => changeFill(f * scale, scale)), [percent(-scale, 1), "0%", percent(scale, 1)]);
   }
   drawOverlays();
   renderDetailCard(ratios, rows);
@@ -711,7 +746,7 @@ function renderDetailCard(ratios, rows) {
   const piece = selectedPiece ? dayValue(selectedPiece.share, ratios) : null;
   const whole = selectedPiece ? dayValue(sharesOf(selectedPiece.market_id), ratios) : null;
   renderDetail({
-    title: `${marketMode ? "밀집 중심 상권 " + featureById[unitId].properties.label + " 전체" : unitName(unitId)} · 업종별 비율과 추정 매출`,
+    title: `${marketMode ? featureById[unitId].properties.label + " 전체" : unitName(unitId)} · 업종별 비율과 추정 매출`,
     subtitle: `점포 ${formatNumber(sum(Object.values(counts)), 0)}개 · ` + (marketMode ? "행정동 밖까지 이어지는 원래 상권 전체 기준" : `밀집 중심 상권 ${pieces.length}개와 겹침`) +
       ` · 그날 ${money(v.base)} → ${money(v.base + v.change)} (${percent(v.rate, 2)})`,
     badge: marketMode ? "원래 상권 전체" : "행정동 전체",
@@ -719,7 +754,7 @@ function renderDetailCard(ratios, rows) {
     rows: detailRows(counts, industryValues(unitId, ratios)), ratio: state.ratio, industry: state.industry,
     ratioNotes: { store: marketMode ? "원래 상권 전체 분류 점포 수 기준" : "행정동 전체 분류 점포 수 기준", sales: "모형 적용 업종의 그날 추정 매출 기준" },
     pieces, selectedMarket: state.piece,
-    marketInfo: selectedPiece ? `선택: 밀집 중심 상권 ${selectedPiece.label} · 이 행정동 안 부분 ${money(piece.base)} → ${money(piece.base + piece.change)}` +
+    marketInfo: selectedPiece ? `선택: ${selectedPiece.label} · 이 행정동 안 부분 ${money(piece.base)} → ${money(piece.base + piece.change)}` +
       ` (상권 전체 ${money(whole.base)}의 ${whole.base > 0 ? formatNumber((piece.base / whole.base) * 100, 1) : "–"}%)` : `${unitName(state.dong)} 안 밀집 중심 상권 ${pieces.length}개 · 회색은 인접 행정동·상권`,
     note: marketMode ? "표는 행정동 경계 밖까지 포함한 원래 상권 전체의 점포·추정 매출입니다. 이 행정동 안 부분의 매출은 위 줄에 따로 적었습니다(행정동 몫 × 행정동 안 조각 몫). 모형 미적용 업종은 비워 둡니다."
       : "표는 선택한 행정동 전체의 점포·추정 매출입니다. 지도 상권을 누르면 그 원래 상권 전체의 업종을 따로 볼 수 있습니다. 상권 전체 대표 업종을 행정동 안 부분의 업종이라고 단정하지 않습니다.",

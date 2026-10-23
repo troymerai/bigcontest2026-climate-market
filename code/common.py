@@ -153,8 +153,10 @@ SCHEMA = {
     "web.curves.rain_grid": _u(kind=MAP),
     "web.date_view.play_ms": _u(), "web.date_view.play_speeds": _u(kind=MAP), "web.date_view.play_spans": _u(),
     "web.map.overview_frame": _u(kind=MAP), "web.map.frame_pad": _u(), "web.map.min_piece_m2": _u(), "web.map.zoom": _u(kind=MAP),
+    "web.map.overview_outline": _u(kind=MAP), "web.map.change_color_min_pct": _u(),
     "web.dong.simplify_m": _u(), "web.response_cards": _u(), "web.dummy": _u(kind=MAP),
-    "web.market_names": _u(kind=MAP), "web.stations.merge_same_name_m": _u(),
+    "web.market_names": _u(kind=MAP), "web.market_label.main_dong": _u(["most_stores"]), "web.market_label.order": _u(["n_store_desc"]),
+    "web.stations.merge_same_name_m": _u(), "web.stations.max_outside_m": _u(),
     # 팀 모델링 (노트북 04·05·06, code/modeling.py)
     "modeling.table": _u(), "modeling.excluded_industries": _u(), "modeling.datasets": _u(),
     "modeling.team_results_dir": _u(), "modeling.team_holdout_reference": _u(),
