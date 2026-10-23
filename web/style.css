@@ -1,50 +1,39 @@
-/* 이상기상과 상권 매출 웹페이지. 모든 탭이 같은 화면 짜임(왼쪽 조작부 + 오른쪽 작업 공간)과 같은 색을 쓴다 */
+/* 이상기상과 상권 매출 웹페이지 (날짜로 보기 화면 하나): 왼쪽 조작부 + 오른쪽 작업 공간 */
 :root{--ink:#18323c;--muted:#788b8d;--line:#dce6e3;--paper:#fff;--bg:#f3f6f3;--teal:#227f77;--down:#b75349;--up:#267f6b;--soft:#fafcf9}
 *{box-sizing:border-box}
 body{margin:0;color:var(--ink);background:var(--bg);font:14px/1.55 "Noto Sans KR","Malgun Gothic",system-ui,sans-serif}
-button,input,select{font:inherit}
+button,input{font:inherit}
 button{cursor:pointer}
 button:disabled{cursor:default;opacity:.55}
-button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #70b5a8;outline-offset:2px}
-a{color:#24776d}
+button:focus-visible,input:focus-visible{outline:3px solid #70b5a8;outline-offset:2px}
 
-/* 머리글: 제목, 탭, 지역 */
+/* 머리글: 제목, 지역 */
 header{min-height:75px;padding:15px 26px;background:white;display:flex;align-items:center;justify-content:space-between;gap:16px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.title{display:flex;flex-direction:column;gap:2px;min-width:0}
 h1{font-size:23px;letter-spacing:-.06em;margin:0}
 h1 small{font-size:11px;color:var(--muted);font-weight:400;letter-spacing:0;margin-left:10px}
-.title{display:flex;flex-direction:column;gap:2px;min-width:0}
-#tabs{margin-left:auto}
-.seg-group{display:flex;gap:5px;padding:4px;border:1px solid var(--line);border-radius:10px;background:white;flex-wrap:wrap}
-.seg-group button{border:0;padding:8px 13px;border-radius:7px;background:white;color:var(--muted);white-space:nowrap}
-.seg-group button.on{background:var(--ink);color:white}
 .model-id{font-size:10px;color:var(--muted)}
+.seg-group{display:flex;gap:5px;padding:4px;border:1px solid var(--line);border-radius:10px;background:white}
+.seg-group button{border:0;padding:8px 15px;border-radius:7px;background:white;color:var(--muted);white-space:nowrap}
+.seg-group button.on{background:var(--ink);color:white}
 .notice{display:none;padding:9px 26px;font-size:12px;border-bottom:1px solid var(--line)}
 .notice.on{display:block}
 .notice.dummy{background:#fff4d6;color:#7a5a00}
-.notice.info{background:#eaf4f1;color:#286c65}
 .notice.error{background:#fff0e8;color:#a64b34}
 
-/* 탭 짜임: 왼쪽 조작부 + 작업 공간 */
-.tab{display:none}
-.tab.on{display:grid}
-.layout{grid-template-columns:260px minmax(0,1fr);min-height:calc(100vh - 75px)}
+/* 화면 짜임: 왼쪽 조작부 + 작업 공간 */
+.layout{display:grid;grid-template-columns:260px minmax(0,1fr);min-height:calc(100vh - 75px)}
 aside{background:white;padding:24px;border-right:1px solid var(--line)}
 .control{margin-bottom:25px;min-width:0}
 .label{display:flex;align-items:center;justify-content:space-between;color:var(--muted);font-size:12px;margin-bottom:9px;gap:8px}
 .label output{color:var(--ink);font-weight:700;font-size:19px;white-space:nowrap}
-.choices{display:grid;grid-template-columns:repeat(2,1fr);gap:5px}
-.choices.three{grid-template-columns:repeat(3,1fr)}
-.choices button{border:1px solid var(--line);background:white;color:var(--muted);border-radius:7px;padding:8px 4px;font-size:12px;line-height:1.3}
-.choices button.on{background:var(--ink);color:white;border-color:var(--ink)}
-.choices button.wide{grid-column:1/-1}
 input[type=range]{width:100%;accent-color:var(--ink)}
 .ticks{display:flex;justify-content:space-between;color:#9aa8a5;font-size:10px}
+#dvDateTicks{position:relative;height:14px}
 .quiet{font-size:11px;color:var(--muted)}
 .reset{width:100%;background:#f0f5f2;color:#45665c;border:0;border-radius:7px;padding:9px}
 .flags{display:flex;flex-direction:column;gap:5px;margin-top:9px}
 .flag{font-size:11px;line-height:1.45;color:#8a5a1c;background:#fff6e5;border-radius:6px;padding:6px 8px}
-select{width:100%;padding:8px 9px;border:1px solid var(--line);border-radius:7px;background:white;color:var(--ink)}
-.aside-note{border-top:1px solid var(--line);padding-top:16px;margin-top:22px;font-size:11px;color:var(--muted);line-height:1.6}
 .playrow{display:flex;gap:5px;flex-wrap:wrap;margin-top:8px}
 .playrow button{border:1px solid var(--line);background:white;color:var(--muted);border-radius:6px;padding:5px 9px;font-size:11px}
 .playrow button.on{background:#e4f1eb;color:#276753;border-color:#a7c9ba}
@@ -55,20 +44,15 @@ select{width:100%;padding:8px 9px;border:1px solid var(--line);border-radius:7px
 .back{border:1px solid var(--line);border-radius:7px;background:white;color:var(--ink);padding:7px 13px}
 .breadcrumb strong{font-size:17px}
 .content{display:grid;grid-template-columns:minmax(0,1fr);gap:18px}
-.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;align-items:start}
 .comparison{min-width:0}
 .delta{display:flex;align-items:center;justify-content:space-between;padding:0 4px 16px;gap:15px}
 .delta small{color:var(--muted);font-size:12px}
 .delta strong{display:block;font-size:31px;line-height:1.3;letter-spacing:-.05em}
 .delta strong span{font-size:18px;margin-left:13px;font-weight:500}
-.delta strong em{font-style:normal;font-size:13px;margin-left:10px;font-weight:400;color:var(--muted)}
 .legend{font-size:10px;color:var(--muted);text-align:right}
-.warn{display:none;background:#fff6e5;color:#7a5216;border-radius:9px;padding:10px 13px;font-size:12px;line-height:1.55}
-.warn.on{display:block}
 
 /* 지도 카드 */
 .maps{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.maps.single{grid-template-columns:1fr}
 .mapcard{background:white;border:1px solid var(--line);border-radius:13px;overflow:hidden;min-width:0}
 .maphead{padding:16px 18px 7px;display:flex;justify-content:space-between;align-items:start;gap:8px}
 .maphead small{font-size:11px;color:var(--muted)}
@@ -79,7 +63,7 @@ select{width:100%;padding:8px 9px;border:1px solid var(--line);border-radius:7px
 .view-detail .stage{height:440px}
 .scope{padding:8px 16px;border-top:1px solid #edf1ee;color:var(--muted);font-size:10px}
 .surface{stroke:#fff;stroke-width:1.2;vector-effect:non-scaling-stroke;cursor:pointer}
-.surface:hover,.surface.selected{stroke:#1c4945;stroke-width:2}
+.surface:hover{stroke:#1c4945;stroke-width:2}
 .surface.quiet{cursor:default}
 .surface.quiet:hover{stroke:#fff;stroke-width:1.2}
 .slab{fill:#c2cec8;stroke:#c2cec8;stroke-width:1.2;vector-effect:non-scaling-stroke}
@@ -88,13 +72,10 @@ select{width:100%;padding:8px 9px;border:1px solid var(--line);border-radius:7px
 .dong-label .name{font-size:9px;fill:#71877e}
 .dong-label .value{font-size:10px;font-weight:700;fill:#244d46}
 .leader{stroke:#b1c0b5;stroke-width:.7;pointer-events:none}
-.unit-market{stroke:#fff;stroke-width:1;vector-effect:non-scaling-stroke;cursor:pointer}
-.unit-market:hover,.unit-market.selected{stroke:#113b49;stroke-width:2.2}
 .market{fill:#27a19c;fill-opacity:.16;stroke:#16858c;stroke-width:1.2;vector-effect:non-scaling-stroke;cursor:pointer}
 .market:hover,.market.selected{fill-opacity:.4;stroke:#113b49;stroke-width:2.2}
 .marker{fill:#d99047;fill-opacity:.65;stroke:#fff;stroke-width:.3}
 .marketname{font-size:10px;fill:#12646d;font-weight:700;paint-order:stroke;stroke:white;stroke-width:3;pointer-events:none}
-.marketname.small{font-size:8px;stroke-width:2}
 .station{fill:#7253a8;stroke:white;stroke-width:1}
 .stationname{font-size:8px;fill:#7253a8;paint-order:stroke;stroke:white;stroke-width:2;pointer-events:none}
 .context-dong{fill:#f0f1ee;stroke:#c4ccc6;stroke-width:1;vector-effect:non-scaling-stroke}
@@ -102,17 +83,13 @@ select{width:100%;padding:8px 9px;border:1px solid var(--line);border-radius:7px
 .context-name{fill:#8a948c;font-size:10px;paint-order:stroke;stroke:#fff;stroke-width:2;pointer-events:none}
 .selected-boundary{fill:none;stroke:#3d675a;stroke-width:1.8;vector-effect:non-scaling-stroke;pointer-events:none}
 .north-axis{fill:#617469;font-size:10px;pointer-events:none}
-.scale-bar{fill:#617469;font-size:9px;pointer-events:none}
-.colorbar{display:inline-block;width:120px;height:8px;border-radius:4px;vertical-align:middle;margin:0 6px}
 
 /* 상세 카드 (업종 구성과 추정 매출) */
-.detail,.card{background:white;border:1px solid var(--line);border-radius:13px;overflow:hidden;min-width:0}
-.detailhead,.cardhead{padding:18px 20px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:10px;align-items:center}
-.detail h2,.card h2{margin:0;font-size:17px}
-.card h2{font-size:15px}
-.detail p,.card .sub{font-size:11px;color:var(--muted);margin:4px 0 0}
-.cardbody{padding:15px 20px}
-.cardnote,.detailnote{padding:11px 20px;color:var(--muted);font-size:10px;background:var(--soft);line-height:1.6}
+.detail{background:white;border:1px solid var(--line);border-radius:13px;overflow:hidden;min-width:0}
+.detailhead{padding:18px 20px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:10px;align-items:center}
+.detail h2{margin:0;font-size:17px}
+.detail p{font-size:11px;color:var(--muted);margin:4px 0 0}
+.detailnote{padding:11px 20px;color:var(--muted);font-size:10px;background:var(--soft);line-height:1.6}
 .composition{padding:15px 20px}
 .bars{height:14px;border-radius:6px;overflow:hidden;display:flex;background:#edf2ee}
 .bars span{height:100%;cursor:pointer}
@@ -127,11 +104,9 @@ th{color:var(--muted);font-size:10px;font-weight:400;position:sticky;top:0;backg
 th:first-child,td:first-child{text-align:left}
 td:first-child{white-space:normal;min-width:135px}
 td small{display:block;color:var(--muted);font-size:9px}
-td.text,th.text{text-align:left;white-space:normal}
 .down{color:var(--down)}
 .up{color:var(--up)}
 .neutral{color:var(--ink)}
-.na{color:var(--muted)}
 .empty{padding:50px 20px;text-align:center;color:var(--muted)}
 .marketinfo{padding:11px 20px;background:#eaf4f1;font-size:12px;color:#286c65}
 .marketlist{padding:0 20px 16px;display:flex;flex-wrap:wrap;gap:5px}
@@ -146,47 +121,13 @@ td.text,th.text{text-align:left;white-space:normal}
 .industry-link{border:0;background:none;padding:0;color:inherit;text-align:left;cursor:pointer;font:inherit;display:inline-flex;align-items:center}
 .industry-link:hover{text-decoration:underline}
 .industry-focused{background:#f0f7f3}
-
-/* 순위 목록, 대응 카드, 그래프 */
-.ranklist{padding:6px 12px 12px}
-.rankrow{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:8px;align-items:center;padding:8px;border-radius:7px;cursor:pointer;font-size:12px}
-.rankrow:hover{background:#f3f8f5}
-.rankrow.on{background:#e4f1eb}
-.rankrow b{color:var(--muted);font-weight:400;font-size:11px}
-.rankrow .v{text-align:right;white-space:nowrap}
-.rankrow .v small{display:block;color:var(--muted);font-size:10px}
-.rcard{border:1px solid #e3ece7;border-radius:9px;padding:11px 13px;margin-bottom:8px}
-.rcard:last-child{margin-bottom:0}
-.rcard .rt{display:flex;justify-content:space-between;gap:8px;font-weight:700;font-size:13px}
-.rcard .rx{font-size:12px;color:#4b5f63;margin-top:4px;line-height:1.6}
-.badge{display:inline-block;font-size:10px;padding:2px 7px;border-radius:5px;background:#eef3f0;color:#5c7468;font-weight:400}
-.badge.est{background:#fbefe2;color:#9a5b1d}
-.chart{width:100%;height:300px}
-.chart.tall{height:330px}
-.big{font-size:13px;line-height:1.7}
-.big b{font-size:16px}
-
-/* 방법과 한계 */
-.doc{padding:6px 28px 26px;line-height:1.75;font-size:13.5px}
-.doc h2{font-size:17px;margin:26px 0 8px;padding-top:6px;border-top:1px solid var(--line)}
-.doc h2:first-child{border-top:0}
-.doc ul{padding-left:20px}
-.doc li{margin-bottom:4px}
-.doc code{background:#eef3f0;padding:1px 5px;border-radius:4px;font-size:12px}
-.doc .tblwrap{overflow:auto;margin:8px 0 12px}
-.doc table{font-size:12px}
-.toc{display:flex;flex-direction:column;gap:2px}
-.toc a{font-size:12px;color:#45665c;text-decoration:none;padding:5px 8px;border-radius:6px}
-.toc a:hover{background:#f0f5f2}
-.def-card{border:1px solid var(--line);border-radius:10px;padding:12px 16px;margin:10px 0;background:var(--soft)}
-.def-card .def-sec{font-weight:700;margin-top:8px;font-size:12px}
-footer{padding:14px 4px;font-size:10px;color:#8c9b92}
+footer{padding:14px 4px;font-size:10px;color:#8c9b92;line-height:1.6}
 
 @media(max-width:1150px){
   .layout{grid-template-columns:220px minmax(0,1fr)}
   aside{padding:18px}
   .workspace{padding:16px}
-  .maps,.two{grid-template-columns:1fr}
+  .maps{grid-template-columns:1fr}
   .stage{height:410px}
   .delta strong{font-size:28px}
 }
@@ -195,22 +136,19 @@ footer{padding:14px 4px;font-size:10px;color:#8c9b92}
   h1{font-size:20px}
   h1 small{display:block;margin:0;font-size:10px}
   .seg-group button{padding:6px 9px;font-size:11px}
-  .tab.on{display:block}
+  .layout{display:block}
   aside{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;padding:15px;border-right:0;border-bottom:1px solid var(--line)}
   aside>*{min-width:0}
-  #scen1,#scen2{grid-column:1/-1}
   .control{margin:0}
   .control.full{grid-column:1/-1}
   .control .label output{font-size:16px}
-  .aside-note{grid-column:1/-1;margin:0}
   .workspace{padding:13px}
   .delta{align-items:start}
   .delta strong{font-size:23px}
   .delta strong span{display:block;margin:2px 0 0;font-size:16px}
   .legend{max-width:110px}
   .stage,.view-detail .stage{height:360px}
-  .detailhead,.cardhead{padding:15px}
+  .detailhead{padding:15px}
   .scroll{padding:0 8px 10px}
-  .detailtools,.composition,.cardbody{padding-left:14px;padding-right:14px}
-  .doc{padding:4px 16px 20px}
+  .detailtools,.composition{padding-left:14px;padding-right:14px}
 }

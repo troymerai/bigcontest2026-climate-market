@@ -14,7 +14,7 @@
 ├── run_all.py                 원자료 확인 → 전처리 → 팀 공유 표 → 행정동·상권 배분 규칙 → 노트북 01~11 (한 번에 실행)
 ├── environment.yml            분석 환경 (conda, 버전 고정)
 ├── settings.md                모든 정의값 (메인 설정 1개 + 민감도 목록 1개)
-├── response_cards.csv         웹페이지 업종 묶음별 대응 카드 문구 (10 노트북의 초안으로 채움)
+├── response_cards.csv         업종 묶음별 대응 카드 문구 (10 노트북의 초안을 검토해 옮김. 10 노트북이 초안의 틀로 읽음)
 ├── code/
 │   ├── common.py              설정 읽기와 검사, 파일 읽기·저장
 │   ├── preprocess.py          전처리 전부 (단계 1~10)
@@ -29,7 +29,7 @@
 │   ├── raw/                   원자료 01~16 (올리지 않음) + README_dataset.txt, MANIFEST.csv, 출처표.csv
 │   ├── processed/             전처리 결과 (올리지 않음)
 │   └── results/               노트북 결과 (올리지 않음. 05_예측_성능의 겹 표 fold_table.csv만 올림)
-├── web/                       웹페이지 (index.html, app.js, style.css, vendor/, data/data.js). data.js는 노트북 09가 만들고, 심사용 배포를 위해 함께 올림
+├── web/                       웹페이지 "날짜로 보기" (index.html, app.js, style.css, vendor/, data/data.js). data.js는 노트북 09가 만들고, 심사용 배포를 위해 함께 올림
 └── docs/
     ├── A3_부가_데이터_항목.md
     ├── team_modeling/         노트북이 대조에 읽는 팀원 R 결과

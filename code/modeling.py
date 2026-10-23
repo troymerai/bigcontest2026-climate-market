@@ -14,7 +14,6 @@ HGAM (업종마다 하나, 10개 지역이 다 들어간다)
   mgcv의 bam(discrete = TRUE)과 계산 방법이 달라 값이 조금 다르다. 팀원 R 결과가 기준 결과이고, 차이는 04·05 노트북에 표로 둔다.
 
 정의값(업종, 겹 수, 난수 씨앗, 입력 열, 트리 설정, HGAM의 기저 크기·부트스트랩·시나리오)은 settings.md의 modeling 절에서 읽는다.
-05·06 노트북이 저장한 결과를 웹페이지 표로 바꾸는 함수(web_tables)는 09 노트북에서 analysis.web_data가 부른다.
 """
 from __future__ import annotations
 
@@ -42,7 +41,6 @@ MODEL_LABELS = {
 PYTHON_MODELS = ["baseline", "linear", "hgam", "xgboost", "lightgbm"]
 HOLDOUT_MODELS = ["baseline", "linear", "xgboost", "lightgbm"]   # HGAM은 지역×연도×월 항이 있어 학습에 없는 해를 예측할 수 없다
 SOURCE_PYTHON = "이 노트북 (파이썬)"
-SOURCE_TEAM_R = "팀원 실행 결과 (R)"
 
 # 팀원 R 결과표(업종별 모델)의 이름 → 이 파일의 이름
 TEAM_MODEL_NAMES = {"기준": "baseline", "HGAM": "hgam", "XGBoost": "xgboost", "LightGBM": "lightgbm"}
@@ -1994,83 +1992,3 @@ def effect_heatmap(axis, effect_grid: pd.DataFrame, marked_grid: pd.DataFrame, l
     axis.tick_params(which="both", length=0)
     axis.spines[:].set_visible(False)
     return image
-
-
-# ==============================================================================================================
-# 13. 웹페이지에 보여 줄 표 (09 노트북에서 analysis.web_data가 부른다)
-# ==============================================================================================================
-# 웹 표의 이름 → (결과 폴더의 키, 파일 이름). 폴더 키는 analysis.RESULT_DIRS의 키다 (evaluation = 05 노트북, sensitivity = 06 노트북)
-WEB_RESULT_FILES = {
-    "model_scores": ("evaluation", "model_summary.csv"),
-    "weather_contribution": ("sensitivity", "weather_contribution.csv"),
-    "holdout_scores": ("sensitivity", "holdout_vs_cv.csv"),
-}
-
-
-def web_tables(cfg: dict, read_result) -> dict:
-    """
-    웹페이지(탭 3의 성능 표, 탭 5의 5·6절)에 보여 줄 표 세 개와 설명 글용 설정값을 냄
-    입력: cfg 설정(settings.md) / read_result 결과 파일을 표로 읽는 함수 (폴더 키, 파일 이름 → 표, analysis.web_data가 넘김)
-    출력: dict — model_scores (자료 × 모델 행, 05 노트북: wape %, log_mae, r2_log, wape_event %),
-      weather_contribution (자료 × 모델 행, 06 노트북 1절: wape %, wape_without %, contribution_pp·contribution_event_pp %p),
-      holdout_scores (모델 행, 06 노트북 2절, HGAM 없음: wape_cv %, wape_holdout %, change_pp %p, log_mae_cv, log_mae_holdout, bias_holdout %),
-      meta (datasets, n_folds, wape_goal %, holdout_dataset, holdout_train_years, holdout_test_years, effect_model)
-    알고리즘
-    1. 세 결과 파일을 WEB_RESULT_FILES의 위치에서 읽음
-    2. 표마다 모델 이름을 화면 이름으로 바꾸고 기준 모델·효과 모형(HGAM)·팀원 R 값 표시를 붙임
-    3. WAPE·치우침은 × 100(%)로 바꾸고, 기여·차이(%p)와 log-MAE·R²는 그대로 옮김
-    4. 자료 이름, 겹 수, 목표 WAPE(%), 떼어 둔 해, 효과 모형 이름을 meta로 묶음
-    """
-    def shown_model(frame: pd.DataFrame) -> pd.DataFrame:
-        """
-        모델 이름을 화면 이름으로 바꾸고 기준 모델·효과 모형·팀원 R 값인지 표시함
-        입력: frame 결과 표 (자료 × 모델 행, data·model 열, source 열은 있으면)
-        출력: 표 (같은 행) — data, model(화면 이름), is_baseline, is_effect_model(HGAM), source·from_team_r(source가 있으면)
-        알고리즘
-        1. data와 화면 이름 model로 새 표를 만듦
-        2. baseline이면 is_baseline, hgam이면 is_effect_model을 참으로 둠
-        3. source 열이 있으면 옮기고 팀원 R 결과인지 표시함
-        """
-        shown = pd.DataFrame({"data": frame["data"], "model": frame["model"].map(MODEL_LABELS)})
-        shown["is_baseline"] = frame["model"].eq("baseline").to_numpy()
-        shown["is_effect_model"] = frame["model"].eq("hgam").to_numpy()
-        if "source" in frame:
-            shown["source"] = frame["source"]
-            shown["from_team_r"] = frame["source"].eq(SOURCE_TEAM_R).to_numpy()
-        return shown
-
-    scores = read_result(*WEB_RESULT_FILES["model_scores"])
-    model_scores = shown_model(scores)
-    model_scores["wape"] = scores["WAPE"] * 100
-    model_scores["log_mae"] = scores["log_MAE"]
-    model_scores["r2_log"] = scores["R2_log"]
-    model_scores["wape_event"] = scores["WAPE_event"] * 100
-
-    contribution = read_result(*WEB_RESULT_FILES["weather_contribution"])
-    weather_contribution = shown_model(contribution)
-    weather_contribution["wape"] = contribution["WAPE"] * 100
-    weather_contribution["wape_without"] = contribution["WAPE_without"] * 100
-    weather_contribution["contribution_pp"] = contribution["contribution_pp"]
-    weather_contribution["contribution_event_pp"] = contribution["contribution_event_pp"]
-
-    side = read_result(*WEB_RESULT_FILES["holdout_scores"])
-    holdout_scores = shown_model(side)
-    holdout_scores["wape_cv"] = side["WAPE_cv"] * 100
-    holdout_scores["wape_holdout"] = side["WAPE_holdout"] * 100
-    holdout_scores["change_pp"] = side["WAPE_change_pp"]
-    holdout_scores["log_mae_cv"] = side["log_MAE_cv"]
-    holdout_scores["log_mae_holdout"] = side["log_MAE_holdout"]
-    holdout_scores["bias_holdout"] = side["bias_holdout"] * 100
-
-    holdout_years = common.get(cfg, "gyeonggi.period.holdout")
-    meta = {
-        "datasets": dataset_names(cfg),
-        "n_folds": common.get(cfg, "modeling.cv.n_folds"),
-        "wape_goal": common.get(cfg, "modeling.wape_goal") * 100,
-        "holdout_dataset": common.get(cfg, "modeling.holdout_dataset"),
-        "holdout_train_years": list(holdout_years["train_years"]),
-        "holdout_test_years": list(holdout_years["test_years"]),
-        "effect_model": MODEL_LABELS["hgam"],
-    }
-    return {"model_scores": model_scores, "weather_contribution": weather_contribution,
-            "holdout_scores": holdout_scores, "meta": meta}

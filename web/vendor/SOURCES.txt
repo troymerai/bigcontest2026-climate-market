@@ -1,7 +1,4 @@
 # 파일	bytes	sha256	내려받은 주소 (2026-10-01)
-echarts/echarts.min.js	1030855	e84270bd0cd5bdf60fefc26d00c2a391cb2e81f4d26a7a9ee16185a54773a3cf	https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js
-echarts/LICENSE	11990	634293835b43a6dd2094fa39182a3d9a6b9ca43b7fdb9ac354e8037af2a3093a	https://cdn.jsdelivr.net/npm/echarts@5.5.1/LICENSE
-echarts/NOTICE	168	fa99ac3af859d0e13166906dc53a73ad34a08898da7e8ae83407275496e9e30c	https://cdn.jsdelivr.net/npm/echarts@5.5.1/NOTICE
 fonts/OFL.txt	4388	1c05c68c34f9708415aada51f17e1b0092d2cea709bf4a94cd38114f9e73d7d9	https://raw.githubusercontent.com/google/fonts/main/ofl/notosanskr/OFL.txt
 fonts/noto-sans-kr-000.woff2	34284	3861da36d0eb54b3351f55d43c5ca91e732f0f2c6f8769ed475d3ec6fffdb4e5	https://fonts.gstatic.com/s/notosanskr/v39/PbykFmXiEBPT4ITbgNA5Cgm20xz64px_1hVWr0wuPNGmlQNMEfD4.0.woff2
 fonts/noto-sans-kr-001.woff2	56204	71b97f259df4fdc4c9afa9564e9bb781221c2958f3d50bfbff4825024cf783bd	https://fonts.gstatic.com/s/notosanskr/v39/PbykFmXiEBPT4ITbgNA5Cgm20xz64px_1hVWr0wuPNGmlQNMEfD4.1.woff2

@@ -148,10 +148,9 @@ SCHEMA = {
     "gyeonggi.stations": _u(kind=MAP), "gyeonggi.calendar.holidays": _u(kind=MAP), "gyeonggi.calendar.chuseok_break": _u(kind=MAP),
     "gyeonggi.calendar.chuseok_core": _u(kind=MAP), "gyeonggi.cases": _u(kind=MAP),
     # 웹페이지 (09 노트북)
-    "web.model_id": _u(), "web.performance_id": _u(), "web.preset_order": _u(), "web.record_presets": _u(kind=MAP),
-    "web.direct.base_temp": _u(["model_heat_reference"]), "web.direct.unit": _u(["common_industry"]), "web.direct.weights": _u(["preset"]),
-    "web.direct.curve_heat_term": _u(["curve_only"]), "web.direct.temp_grid": _u(kind=MAP), "web.direct.temp_slider_step": _u(),
-    "web.direct.rain_grid": _u(kind=MAP),
+    "web.model_id": _u(),
+    "web.curves.base_temp": _u(["model_heat_reference"]), "web.curves.temp_grid": _u(kind=MAP), "web.curves.temp_slider_step": _u(),
+    "web.curves.rain_grid": _u(kind=MAP),
     "web.date_view.play_ms": _u(), "web.date_view.play_speeds": _u(kind=MAP), "web.date_view.play_spans": _u(),
     "web.map.overview_frame": _u(kind=MAP), "web.map.frame_pad": _u(), "web.map.min_piece_m2": _u(),
     "web.dong.simplify_m": _u(), "web.response_cards": _u(), "web.dummy": _u(kind=MAP),

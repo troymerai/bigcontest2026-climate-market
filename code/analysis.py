@@ -2160,7 +2160,7 @@ def team_bundle_age_effects(cfg: dict, rows: pd.DataFrame, bmap: pd.DataFrame, t
 def team_filter_effects(cfg: dict, rows: pd.DataFrame, bmap: pd.DataFrame, term_effects: pd.DataFrame, scen: dict, other: str,
                         term_draws: pd.DataFrame | None = None) -> pd.DataFrame:
     """
-    웹페이지 탭 1 필터용 지역 효과(%)를 지역 × 웹 업종 묶음 × 연령대 × 시나리오로 냄
+    업종 묶음·연령대별 지역 효과(%)를 지역 × 웹 업종 묶음 × 연령대 × 시나리오로 냄 (08 노트북 10절)
     입력: cfg 설정(market_area.amount_range.effect_ci) / rows 카드 행 / bmap 카드 업종 → 묶음 / term_effects 항 효과(지역 × 업종 × 항, log 단위) /
        scen 시나리오 {이름: [항]} / other 상권 추정 제외 업종 묶음 이름(본문에서는 쓰지 않음) / term_draws 항 효과 추출값(있으면 95% 구간을 냄)
     출력: 표 (지역 × 묶음("전체" 포함) × 연령대("전체" 포함) × 시나리오 행) — region, group, age, event, effect(%), lo·hi(95% 구간 %, 추출값이 없으면 빈 값),
@@ -2360,7 +2360,7 @@ def team_group_curves(rows: pd.DataFrame, bmap: pd.DataFrame, cell_curves: dict)
 def team_curve_table(cfg: dict, group_curves: dict, group_draws: dict | None, variable: str, values: list[float],
                      refs: dict) -> pd.DataFrame:
     """
-    곡선 표를 만듦 (웹페이지 탭 1~4가 쓰는 지역 × 웹 업종 묶음의 일최고기온·일강수량 반응)
+    곡선 표를 만듦 (웹페이지 날짜로 보기가 쓰는 지역 × 웹 업종 묶음의 일최고기온·일강수량 반응)
     입력: cfg 설정(market_area.amount_range.effect_ci, web.model_id) / group_curves 지역 × 묶음 log 비율(team_group_curves) /
        group_draws 같은 계산을 추출값마다 한 값(None이면 구간 없음) / variable "tmax_day" 또는 "rain_sum_day" / values 격자 값(℃ 또는 mm) /
        refs 기준값(obs_min·obs_max ℃, rain_obs_max mm)
@@ -2395,10 +2395,9 @@ def team_curve_table(cfg: dict, group_curves: dict, group_draws: dict | None, va
 # ==============================================================================================================
 # 14. 상권 정의 목록과 웹페이지 내보내기
 #   상권 정의 목록: 메인(settings.md market_area.method = greedy_cluster, 밀집 중심) 하나
-#   웹페이지 데이터: 분석 결과(dataset/results)와 전처리 결과를 웹페이지 데이터 파일 하나(web/data/data.js)로 모은다.
-#     브라우저에서 모형을 계산하지 않는다. 브라우저는 이 값을 보여 주고, 상권 × 업종 묶음 × 연령대를 고를 때만
-#     "상권 점포 비중 × 지역 일별 매출 × 연령 보정 계수"를 곱한다 (08 노트북의 배분 규칙과 같음).
-#     금액 단위는 만 원(반올림). 비율은 %. 상권 값은 모두 추정
+#   웹페이지 데이터: 날짜로 보기 화면 하나가 쓰는 값만 웹페이지 데이터 파일 하나(web/data/data.js)로 모은다.
+#     브라우저에서 모형을 다시 맞추지 않는다. 브라우저는 "지역 업종 묶음의 그날 매출 × 행정동·상권의 몫"과
+#     "곡선(바꾼 날씨) − 곡선(그날 실제 날씨)"만 계산한다. 금액 단위는 만 원(반올림). 행정동·상권 값은 모두 추정
 # ==============================================================================================================
 # 분석 결과 폴더 (dataset/results 아래, 노트북 이름과 같음)
 # 노트북 순서: 1 EDA(01~03) → 2 모형(04~06) → 활용(07~11)
@@ -2407,7 +2406,6 @@ RESULT_DIRS = {"data": "01_자료_살펴보기", "weather": "02_이상기상_정
                "sensitivity": "06_예측_성능_점검", "market_def": "07_상권_정의", "market": "08_상권_취약도와_피해_추정",
                "web": "09_웹페이지_데이터_만들기"}
 METHOD_KR = {"greedy_cluster": "밀집 중심"}   # 상권 정의의 이름 (밀집 중심 하나)
-WEB_EVENT_KR = {"heat": "폭염일", "rain": "강수일", "rain_strong": "강한 비 추가", "rain_with_strong": "강수일 + 강한 비", "humid": "고습도일"}
 WEB_OTHER = "상권 추정 제외 업종"
 
 
@@ -2498,108 +2496,61 @@ def web_group_names(cfg: dict, bmap: pd.DataFrame) -> dict:
     return out
 
 
-def _web_market_set(cfg: dict, mk: pd.DataFrame, asg: pd.DataFrame, comp: pd.DataFrame, W: pd.DataFrame, V: pd.DataFrame, A: pd.DataFrame,
-                    ML: pd.DataFrame, E: pd.DataFrame, cshare: pd.DataFrame, st: pd.DataFrame, n_days: int, label: str, desc: str) -> dict:
-    """
-    상권 정의(또는 행정동) 하나의 웹 데이터 묶음을 만듦
-    입력: cfg 설정(market_area.crs) / mk 단위 표(market_id·region·n_store·area_m2·geometry_wkt) / asg 점포 → 단위 배정 / comp 단위 × 묶음 구성(share, n_store, est_sales 원) /
-       W 단위 × 묶음 × 연령 가중치 / V 취약도(market_rates, 단위 × 이상기상) / A 시나리오 금액(market_amounts) / ML 날마다 단위 매출(원) / E 묶음 × 연령 효과(%) /
-       cshare 지역 × 묶음 × 연령 카드 비중(c) / st 상가정보 점포 표 / n_days 기간 날 수 / label 화면 이름 / desc 설명 글
-    출력: dict — label, desc, summary(지역마다 단위 수·센 점포 중 단위 안 비율 %·면적 km²), markets_geo(경위도 GeoJSON, 일평균 추정 매출 만 원·라벨·대표점),
-       market_comp(단위 → 묶음 → n·share·est(만 원)·k(연령 보정 계수)), market_age(단위 × 연령 가중치), vulnerability, amounts, contrib(묶음 기여 %p),
-       market_daily(단위 → 날마다 만 원), stores_t(점포 종류 2 = 센 점포·단위 안, 1 = 센 점포·단위 밖, 0 = 세지 않는 점포), store_counts, market_cover_pct(%)
-    알고리즘
-    1. 경계를 경위도로 바꾸고 단순화한 뒤 일평균 추정 매출(만 원), 라벨, 대표점 좌표를 붙임
-    2. 묶음 안 연령 가중 v를 지역 카드 연령 비중 c로 나눈 연령 보정 계수 k를 만들고 단위 × 묶음 구성을 사전으로 만듦
-    3. 단위 × 연령 가중치와, 시나리오마다 묶음 기여(w × 효과 ÷ 단위 가중치 합)를 모음
-    4. 점포마다 종류 t를 정하고 지역마다 단위에 배분된 추정 매출 ÷ 지역 묶음 매출(%)을 냄
-    5. 요약과 표들을 JSON용으로 바꿔 묶음
-    """
-    from shapely import wkt as _wkt
-    mk = mk.reset_index(drop=True)
-    g = gpd.GeoDataFrame(mk[["market_id", "region", "n_store", "area_m2"]], geometry=mk["geometry_wkt"].map(_wkt.loads),
-                         crs=get(cfg, "market_area.crs")).to_crs("EPSG:4326")
-    g["geometry"] = g.geometry.simplify(0.00001)
-    est = comp.groupby("market_id")["est_sales"].sum()
-    g["est_daily_manwon"] = (g["market_id"].map(est) / n_days / 1e4).round(1)
-    g["label"] = g["market_id"].str.split("_").str[-1].astype(int).map(lambda i: f"{i + 1}")
-    cen = g.geometry.representative_point()
-    g["lon"], g["lat"] = cen.x.round(6), cen.y.round(6)
-    W = W.copy()
-    W["v"] = W["w"] / W.groupby(["market_id", "bundle"])["w"].transform("sum")
-    Wk = W.merge(cshare, on=["region", "bundle", "age"])
-    Wk["k"] = Wk["v"] / Wk["c"]
-    market_comp = {}
-    for m, q in comp.groupby("market_id"):
-        kq = Wk[Wk["market_id"].eq(m)]
-        market_comp[m] = {b: {"n": int(x["n_store"]), "share": round(float(x["share"]), 9),
-                              "est": round(float(x["est_sales"] / 1e4), 1),
-                              "k": {a: round(float(v), 4) for a, v in kq[kq["bundle"].eq(b)].set_index("age")["k"].items()}}
-                          for b, x in q.set_index("bundle").iterrows()}
-    market_age = W.groupby(["market_id", "age"])["w"].sum().unstack().round(4)
-    x = W.merge(E, on=["region", "bundle", "age"])
-    x["c_norm"] = x["w"] * x["effect"] / x.groupby(["market_id", "event"])["w"].transform("sum")     # 상권 감소율에 대한 묶음 기여(%p)
-    contrib = x.groupby(["market_id", "event", "bundle"]).agg(w=("w", "sum"), contrib=("c_norm", "sum")).reset_index()
-    a = st[["상가업소번호", "region", "is_target"]].merge(asg[["상가업소번호", "market_id"]], on="상가업소번호", how="left")
-    inm = a["market_id"].fillna("").ne("")
-    a["t"] = np.where(~a["is_target"].astype(bool), 0, np.where(inm, 2, 1))
-    cover = (comp.groupby("region")["est_sales"].sum() / comp.drop_duplicates(["region", "bundle"]).groupby("region")["region_sales"].sum() * 100)
-    counted = a[a["is_target"].astype(bool)]
-    return {"label": label, "desc": desc,
-            "summary": {reg: {"n_market": int((mk["region"] == reg).sum()), "counted_inside_pct": round(float(q["t"].eq(2).mean() * 100), 1),
-                              "area_km2": round(float(mk.loc[mk["region"].eq(reg), "area_m2"].sum() / 1e6), 2)} for reg, q in counted.groupby("region")},
-            "markets_geo": json.loads(g.to_json(drop_id=True)), "market_comp": market_comp,
-            "market_age": {m: row.dropna().to_dict() for m, row in market_age.iterrows()},
-            "vulnerability": _records(V), "amounts": _records(A), "contrib": _records(contrib[contrib["w"] > 0.0005]),
-            "market_daily": {m: (q.sort_values("day_idx")["amount"] / 1e4).round().astype(int).tolist() for m, q in ML.groupby("market_id")},
-            "stores_t": {reg: q["t"].astype(int).tolist() for reg, q in a.groupby("region")},
-            "store_counts": {reg: {str(k): int(v) for k, v in q["t"].value_counts().items()} for reg, q in a.groupby("region")},
-            "market_cover_pct": cover.round(1).to_dict()}
-
-
 def market_set_tables(cfg: dict, key: str, main: bool) -> dict:
     """
-    상권 정의 하나의 표를 읽음: 경계·점포 배정(전처리 결과)과 상권 추정 결과(08 노트북)
+    상권 정의 하나의 경계(전처리 결과)와 상권 × 묶음 구성(08 노트북)을 읽음
     입력: cfg 설정(market_area.main_snapshot) / key 상권 정의 이름(main) / main 메인 정의인지(참이어야 함)
-    출력: dict — markets(상권 표), market_stores(점포 → 상권), composition(상권 × 묶음), age_weights(상권 × 묶음 × 연령), vulnerability, amounts, market_daily(상권 × 날)
+    출력: dict — markets(상권 표, main_snapshot), composition(상권 × 묶음: share, n_store 등)
     알고리즘
     1. 메인 정의인지 확인함 (정의는 밀집 중심 하나)
-    2. 전처리 markets·market_stores를 main_snapshot으로 자름
-    3. 08 노트북 결과 폴더의 key/ 아래 csv 다섯 개를 읽음 (composition·age_weights의 bundle 열은 글자로)
+    2. 전처리 markets를 main_snapshot으로 자르고, 08 노트북 결과 폴더의 key/composition.csv를 읽음 (bundle 열은 글자로)
     """
     assert main, key
     snap = get(cfg, "market_area.main_snapshot")
-    mk, ms = processed("markets"), processed("market_stores")
-    mk, ms = mk[mk["snapshot"].eq(snap)], ms[ms["snapshot"].eq(snap)]
-    rd = lambda k: pd.read_csv(rpath("market", f"{key}/{k}.csv"), **({"dtype": {"bundle": str}} if k in ("composition", "age_weights") else {}))
-    return {"markets": mk, "market_stores": ms, **{k: rd(k) for k in ["composition", "age_weights", "vulnerability", "amounts", "market_daily"]}}
+    markets = processed("markets")
+    markets = markets[markets["snapshot"].eq(snap)]
+    composition = pd.read_csv(rpath("market", f"{key}/composition.csv"), dtype={"bundle": str})
+    return {"markets": markets, "composition": composition}
 
 
-def _web_unit_bundle(ub: pd.DataFrame) -> dict:
+def _web_units(cfg: dict, units: pd.DataFrame, comp: pd.DataFrame, kind: str) -> dict:
     """
-    단위 × 묶음 × 시나리오 표를 웹 모양으로 줄임
-    입력: ub 단위 × 묶음 × 시나리오 표(unit_bundle_rates, rate·lo·hi %, change_day 원)
-    출력: dict {단위: {묶음: {시나리오: [변화율 %, 하한, 상한, 하루 변화 만 원, 하한, 상한]}}}
+    단위(상권 또는 행정동)의 경계와 업종 묶음 구성을 웹 모양으로 만듦
+    입력: cfg 설정(market_area.crs) / units 단위 표(market_id·region·n_store·geometry_wkt, 행정동이면 name) /
+       comp 단위 × 묶음 구성(market_id·bundle·share(지역 묶음 매출 중 몫)·n_store) / kind "market"(라벨 = 번호 + 1) 또는 "dong"(라벨 = 행정동 이름)
+    출력: dict — markets_geo(경위도 GeoJSON: market_id·region·n_store·label·name·lon·lat(대표점)), market_comp(단위 → 묶음 → n(점포 수)·share)
     알고리즘
-    1. 행마다 변화율은 소수 3자리, 금액은 만 원으로 바꿔 소수 1자리로 넣음
+    1. 경계를 경위도로 바꾸고 단순화한 뒤 라벨과 대표점 좌표를 붙임
+    2. 단위 × 묶음 구성을 사전으로 만듦 (몫은 소수 9자리)
     """
-    out = {}
-    for r in ub.itertuples(index=False):
-        out.setdefault(r.market_id, {}).setdefault(r.bundle, {})[r.event] = [
-            round(r.rate, 3), round(r.lo, 3), round(r.hi, 3), round(r.change_day / 1e4, 1), round(r.change_day_lo / 1e4, 1), round(r.change_day_hi / 1e4, 1)]
-    return out
+    from shapely import wkt as shapely_wkt
+    units = units.reset_index(drop=True)
+    geo = gpd.GeoDataFrame(units[["market_id", "region", "n_store"]].copy(), geometry=units["geometry_wkt"].map(shapely_wkt.loads),
+                           crs=get(cfg, "market_area.crs")).to_crs("EPSG:4326")
+    geo["geometry"] = geo.geometry.simplify(0.00001)
+    if kind == "market":
+        geo["label"] = geo["market_id"].str.split("_").str[-1].astype(int).map(lambda i: f"{i + 1}")
+        geo["name"] = "상권 " + geo["label"]
+    else:
+        geo["label"] = units["name"]
+        geo["name"] = units["name"]
+    point = geo.geometry.representative_point()
+    geo["lon"] = point.x.round(6)
+    geo["lat"] = point.y.round(6)
+    market_comp = {unit: {row.bundle: {"n": int(row.n_store), "share": round(float(row.share), 9)} for row in q.itertuples(index=False)}
+                   for unit, q in comp.groupby("market_id")}
+    return {"markets_geo": json.loads(geo.to_json(drop_id=True)), "market_comp": market_comp}
 
 
 def _web_curves(cfg: dict, X: dict) -> dict:
     """
-    곡선 표를 웹 모양으로 바꿈 (탭 1·2·4의 날씨 조작과 탭 3의 반응 곡선)
-    입력: cfg 설정(web.direct, web.record_presets, web.model_id, model.gam.heat_effect_reference) / X web_extra 결과(weather_refs, curves, dummy_fields)
+    곡선 표를 웹 모양으로 바꿈 (날짜로 보기의 날씨 조작)
+    입력: cfg 설정(web.curves, web.model_id, model.gam.heat_effect_reference) / X web_extra 결과(weather_refs, curves, dummy_fields)
     출력: dict — temp_grid(℃)·rain_grid(mm) 격자, base_temp·obs_min·obs_max(지역 → ℃)·rain_obs_max(지역 → mm) 기준값,
-       temp·rain = {lr[지역][묶음](격자마다 log 비율), band[지역][묶음]([하한, 상한] 비율 × 격자, 구간이 없으면 null)},
-       temp_slider_step(℃)·rain_slider_step(mm) 슬라이더 간격, rules, records(2026년 기록), model_id
+       temp·rain = {lr[지역][묶음](격자마다 log 비율)}, temp_slider_step(℃)·rain_slider_step(mm) 슬라이더 간격, rules, model_id
     알고리즘
-    1. 곡선 표를 변수(일최고기온·일강수량) × 지역 × 묶음으로 나눠 격자 순서의 log 비율과 구간을 모음 (격자가 기준값의 격자와 같은지 확인)
-    2. 기준값·규칙·기록 프리셋·모형 이름(더미면 "dummy")을 붙임
+    1. 곡선 표를 변수(일최고기온·일강수량) × 지역 × 묶음으로 나눠 격자 순서의 log 비율을 모음 (격자가 기준값의 격자와 같은지 확인)
+    2. 기준값·슬라이더 간격·규칙·모형 이름(더미면 "dummy")을 붙임
     """
     refs = X["weather_refs"]
     table = X["curves"]
@@ -2607,26 +2558,23 @@ def _web_curves(cfg: dict, X: dict) -> dict:
     out = {"temp_grid": refs["temp_grid"], "rain_grid": refs["rain_grid"], "base_temp": refs["base_temp"], "obs_min": refs["obs_min"],
            "obs_max": refs["obs_max"], "rain_obs_max": refs["rain_obs_max"]}
     for name, grid_key in (("temp", "temp_grid"), ("rain", "rain_grid")):
-        log_ratios, bands = {}, {}
+        log_ratios = {}
         for (region, group), rows in table[table["variable"].eq(name)].groupby(["region", "group"], sort=False):
             rows = rows.sort_values("x")
             assert np.allclose(rows["x"].to_numpy(), refs[grid_key]), (name, region, group)
             log_ratios.setdefault(region, {})[group] = [round5(v) for v in rows["log_ratio"]]
-            bands.setdefault(region, {})[group] = [[round5(low), round5(high)] for low, high in zip(rows["lo"], rows["hi"])]
-        out[name] = {"lr": log_ratios, "band": bands}
-    d = get(cfg, "web.direct")
+        out[name] = {"lr": log_ratios}
+    d = get(cfg, "web.curves")
     out["temp_slider_step"] = d["temp_slider_step"]
     out["rain_slider_step"] = d["rain_grid"]["step"]
-    out["rules"] = {"base_temp": d["base_temp"], "heat_effect_reference": get(cfg, "model.gam.heat_effect_reference"), "unit": d["unit"],
-                    "weights": d["weights"], "curve_heat_term": d["curve_heat_term"]}
-    out["records"] = get(cfg, "web.record_presets")
+    out["rules"] = {"base_temp": d["base_temp"], "heat_effect_reference": get(cfg, "model.gam.heat_effect_reference")}
     out["model_id"] = DUMMY_ID if "curves" in X["dummy_fields"] else get(cfg, "web.model_id")
     return out
 
 
 def _web_dong_pieces(cfg: dict, pieces: pd.DataFrame, dong_markets: pd.DataFrame, markets: pd.DataFrame) -> dict:
     """
-    행정동마다 그 안의 상권 조각 목록을 웹 모양으로 만듦 (탭 1·4의 행정동 확대 화면)
+    행정동마다 그 안의 상권 조각 목록을 웹 모양으로 만듦 (날짜로 보기의 행정동 확대 화면)
     입력: cfg 설정(market_area.crs, web.map.min_piece_m2) / pieces 조각 × 묶음 몫(dong_piece_shares) / dong_markets 행정동 단위 표(geometry_wkt) /
        markets 상권 표(main 상권 정의, geometry_wkt)
     출력: dict {행정동 id: [{market_id, label, area_m2, n_store(조각 안 묶음 점포 수), lon·lat(조각 대표점 경위도), share{묶음: 지역 묶음 매출 중 몫}}]} — 상권 라벨 순
@@ -2667,177 +2615,79 @@ def _web_dong_pieces(cfg: dict, pieces: pd.DataFrame, dong_markets: pd.DataFrame
 
 def web_data(cfg: dict, X: dict) -> dict:
     """
-    웹페이지 데이터 사전(web/data/data.js의 내용)을 만듦
-    입력: cfg 설정(market_area, web, weather.stations 등) / X web_extra(cfg) 결과(행정동 층·상권 조각, 단위 × 묶음 프리셋, 곡선 표, 더미 필드)
-    출력: dict (JSON용) — meta(기간·금액 단위 만 원·시나리오·등급·변동 폭·기준 기온·필드 목록 등), days(184일 날짜), regions, bounds, ages, groups,
-       weather(지역 → 날마다 기온 ℃·강수 mm·이상기상 0/1), region_daily(지역 → "묶음|연령" → 날마다 만 원), region_lines(실제·적합·반사실, 만 원),
-       filter_effects, region_geo, region_box, stores(점포 경위도 × 10만, 행정동 번호), stations, market_sets(main), default_set,
-       dong_set(행정동 층 + 행정동 안 상권 조각 pieces), curves, response_cards, model_scores, weather_contribution, holdout_scores, modeling_meta
+    웹페이지 데이터 사전(web/data/data.js의 내용, 날짜로 보기 화면 하나)을 만듦
+    입력: cfg 설정(market_area, web, weather.stations 등) / X web_extra(cfg) 결과(행정동 층·상권 조각, 곡선 표, 더미 필드)
+    출력: dict (JSON용) — meta(기간·금액 단위 만 원·화면 필드와 모형 이름·재생·지도 설정), days(184일 날짜), regions, groups(웹 업종 묶음),
+       weather(지역 → 날마다 일최고기온 ℃·일강수량 mm·1시간 최대 mm·폭염일·강수일·강한 비·쉬는 날 0/1), region_daily(지역 → 묶음 → 날마다 만 원),
+       markets(상권 경계·구성), dongs(행정동 경계·구성·상권 조각 pieces), stores(지역 → 점포 경위도 × 10만·행정동 번호), stations, curves
     알고리즘
-    1. 02 노트북 날씨 표로 지역마다 날마다 기온·강수·이상기상·평상시·쉬는 날 목록을 만듦
-    2. 카드 행을 웹 업종 묶음(제외 업종 포함) × 연령대("전체" 포함)로 나눠 지역 날마다 매출(만 원)을 만듦
-    3. 08 노트북의 지역 매출선·지역 효과를 읽고, 행정동 경계(공식 데이터셋 08)를 합친 지역 경계와 상가정보 점포 좌표를 만듦
-    4. 상권 정의마다 08 노트북 표로 _web_market_set과 단위 × 묶음 프리셋을 만들고, 행정동 층도 같은 모양으로 만듦
-       (행정동 안 상권 조각 _web_dong_pieces, 점포마다 행정동 번호)
-    5. _web_curves로 곡선 표(일최고기온·일강수량)를 웹 모양으로 바꿈
-    6. 지역 박스 = 효과가 있는 묶음의 지역 일평균 실제 매출 × 지역 전체 효과(%)·구간 (효과가 없는 묶음 매출에는 곱하지 않음)
-    7. 제외 업종 비중, 행정동 배분 몫, 화면 필드와 모형 이름, 05·06 노트북 성능 표, 대응 카드를 모아 _jsonable로 바꿈
+    1. 02 노트북 날씨 표로 지역마다 날마다 기온·강수·이상기상·쉬는 날 목록을 만듦
+    2. 카드 행을 웹 업종 묶음(상권 추정 제외 업종 포함)으로 나눠 지역 날마다 매출(만 원)을 만듦
+    3. 상권(08 노트북의 구성)과 행정동(X의 구성)의 경계·구성을 _web_units로, 행정동 안 상권 조각을 _web_dong_pieces로 만듦
+    4. 상가정보 main_snapshot 점포의 경위도와 행정동 번호(dongs.markets_geo의 순서, 행정동 확대 화면의 점포 점), 지하철·철도역, 곡선 표(_web_curves)를 붙임
+    5. 화면 필드와 모형 이름을 적고 _jsonable로 바꿈
     """
-    rd = lambda key, name, **k: pd.read_csv(rpath(key, name), **k)
     cal = calendar_build(cfg)
     days = cal["date"].dt.strftime("%Y-%m-%d").tolist()
     snap = get(cfg, "market_area.main_snapshot")
     regions = list(get(cfg, "weather.stations"))
-    # ---- 날씨 (02)
-    wd = rd("weather", "weather_daily.csv").merge(cal[["day_idx", "is_holiday"]], on="day_idx")
-    wd["normal"] = ~wd["any_ev"].astype(bool) & ~wd["is_holiday"].astype(bool)
+    # 1) 날씨 (02 노트북)
+    weather_table = pd.read_csv(rpath("weather", "weather_daily.csv"))
     weather = {}
-    for r, q in wd.sort_values("day_idx").groupby("region"):
-        weather[r] = {"tmax": q["tmax_day"].round(1).tolist(), "rain_mm": q["rain_sum_day"].round(1).tolist(),
-                      "rain1h": q["rain_max1h_day"].fillna(0).round(1).tolist(),
-                      **{k: q[k].astype(int).tolist() for k in ["heat", "rain", "rain_strong", "humid", "normal", "is_offday"]}}
-    # ---- 지역 일별 실제 매출: 웹 업종 묶음 × 연령대 (만 원)
-    rows = analysis_rows(cfg)
-    bmap = rd("market", "bundles.csv", dtype={"industry_group": str, "bundle": str}).fillna({"bundle": ""})
-    gnames = web_group_names(cfg, bmap)
-    r = rows.merge(bmap[["industry", "bundle"]], on="industry").merge(cal[["date", "day_idx"]], on="date")
-    r["wg"] = r["bundle"].replace("", WEB_OTHER)
-    ages = MARKET_AGES
+    for region, q in weather_table.sort_values("day_idx").groupby("region"):
+        weather[region] = {"tmax": q["tmax_day"].round(1).tolist(), "rain_mm": q["rain_sum_day"].round(1).tolist(),
+                           "rain1h": q["rain_max1h_day"].fillna(0).round(1).tolist(),
+                           **{k: q[k].astype(int).tolist() for k in ["heat", "rain", "rain_strong", "is_offday"]}}
+    # 2) 지역 날마다 실제 매출: 웹 업종 묶음 (만 원)
+    bmap = X["bmap"]
+    group_names = web_group_names(cfg, bmap)
+    sold = X["rows"].merge(bmap[["industry", "bundle"]], on="industry").merge(cal[["date", "day_idx"]], on="date")
+    sold["web_group"] = sold["bundle"].replace("", WEB_OTHER)
     region_daily = {}
-    for reg, q in r.groupby("region"):
-        out = {}
-        for grp in ["전체"] + sorted(q["wg"].unique()):
-            qg = q if grp == "전체" else q[q["wg"].eq(grp)]
-            for age in ["전체"] + ages:
-                qa = qg if age == "전체" else qg[qg["age"].eq(age)]
-                s = qa.groupby("day_idx")["amount"].sum().reindex(range(len(cal)), fill_value=0)
-                out[f"{grp}|{age}"] = (s / 1e4).round().astype(int).tolist()
-        region_daily[reg] = out
-    reg_tot = rows.groupby("region")["amount"].sum()
-    # ---- 지역 매출선 (실제·팀 모형 적합값·이상기상이 없었다면, 08 노트북)
-    rl = rd("market", "region_daily.csv")
-    region_lines = {reg: {k: (q.sort_values("day_idx")[k] / 1e4).round().astype(int).tolist() for k in ["amount", "fit", "cf"]}
-                    for reg, q in rl.groupby("region")}
-    # ---- 지역 효과 (탭 1·2, 08 노트북)
-    FE = rd("market", "filter_effects.csv", dtype={"group": str})
-    # ---- 지역 경계 (행정동 경계 합침)
-    dong = read_boundary(cfg)
-    outline = dong.dissolve(by="region")[["geometry"]].to_crs("EPSG:4326")
-    outline["geometry"] = outline.geometry.simplify(0.0002)
-    region_geo = json.loads(outline.reset_index().to_json(drop_id=True))
-    bounds = {reg: [round(v, 5) for v in outline.loc[reg].geometry.bounds] for reg in outline.index}
-    # ---- 점포 좌표 (탭 1·2 확인용 점): 상가정보 main_snapshot의 모든 점포. 경위도 × 10만(정수). 종류 t는 상권 정의마다 다름(아래 묶음)
-    st = processed("stores06")
-    st = st[st["snapshot"].eq(snap)].sort_values(["region"], kind="stable").reset_index(drop=True)
-    stores = {reg: {"lon": (q["경도"].astype(float) * 1e5).round().astype(int).tolist(),
-                    "lat": (q["위도"].astype(float) * 1e5).round().astype(int).tolist()} for reg, q in st.groupby("region")}
-    # ---- 상권 묶음: 메인(밀집 중심) 하나. data.js의 market_sets.main
-    E = rd("market", "bundle_age_effects.csv", dtype={"bundle": str})
-    ra = rows[rows["age"].isin(ages)].merge(bmap[["industry", "bundle"]], on="industry")
-    cshare = ra.groupby(["region", "bundle", "age"])["amount"].sum()
-    cshare = (cshare / cshare.groupby(level=["region", "bundle"]).transform("sum")).rename("c").reset_index()
-    sets = {}
-    mnames = get(cfg, "web.market_names")                 # 화면 이름 (settings.md web.market_names)
-    for key, dfn in market_definitions(cfg).items():
-        T = market_set_tables(cfg, key, dfn["main"])
-        sets[key] = _web_market_set(cfg, T["markets"], T["market_stores"], T["composition"], T["age_weights"], T["vulnerability"],
-                                    T["amounts"], T["market_daily"], E, cshare, st, len(cal), mnames.get(key, dfn["label"]), dfn["desc"])
-        sets[key]["bundle_rates"] = _web_unit_bundle(X["unit_bundle"][key])
-        sets[key].pop("market_daily")          # 날마다 단위 매출은 브라우저가 지역 묶음 매출 × 점포 비중으로 만든다 (쓰는 화면 없음)
-        if dfn["main"]:
-            main_markets = T["markets"]
-    # ---- 행정동 층: 상권과 같은 모양. 날마다 추정 매출선과 점포 종류는 쓰지 않아 넣지 않는다
-    mk_d = X["dong_markets"]
-    dong = _web_market_set(cfg, mk_d, X["dong_stores"], X["dong_comp"], X["dong_age_weights"], X["dong_vulnerability"], X["dong_amounts"],
-                           pd.DataFrame(columns=["market_id", "day_idx", "amount"]), E, cshare, st, len(cal), "행정동",
-                           "행정동 안의 모든 생활밀착 점포로 지역 매출을 배분 (상권 결과를 합친 값이 아님)")
-    for k in ("stores_t", "store_counts", "market_daily"):
-        dong.pop(k)
-    nm = dict(zip(mk_d["market_id"], mk_d["name"]))
-    for f in dong["markets_geo"]["features"]:
-        f["properties"]["label"] = f["properties"]["name"] = nm[f["properties"]["market_id"]]
-    dong["summary"] = {reg: {"n_market": int(q["market_id"].nunique()), "area_km2": round(float(q["area_m2"].sum() / 1e6), 2)}
-                       for reg, q in mk_d.groupby("region")}
-    dong["bundle_rates"] = _web_unit_bundle(X["unit_bundle"]["dong"])
-    dong["pieces"] = _web_dong_pieces(cfg, X["pieces"], mk_d, main_markets)
-    # 점포 → 행정동 번호 (dong_set.markets_geo.features의 순서, 행정동 확대 화면의 점포 점). 행정동 경계에 없는 점포는 −1
-    dong_index = {f["properties"]["market_id"]: position for position, f in enumerate(dong["markets_geo"]["features"])}
+    for region, in_region in sold.groupby("region"):
+        by_group = in_region.groupby(["web_group", "day_idx"])["amount"].sum()
+        region_daily[region] = {group: (by_group.loc[group].reindex(range(len(cal)), fill_value=0) / 1e4).round().astype(int).tolist()
+                                for group in sorted(in_region["web_group"].unique())}
+    # 3) 상권(밀집 중심, 08 노트북)과 행정동 층·상권 조각
+    definition = market_definitions(cfg)["main"]
+    market_tables = market_set_tables(cfg, "main", definition["main"])
+    markets = {"label": get(cfg, "web.market_names")["main"], **_web_units(cfg, market_tables["markets"], market_tables["composition"], "market")}
+    dongs = _web_units(cfg, X["dong_markets"], X["dong_comp"], "dong")
+    dongs["pieces"] = _web_dong_pieces(cfg, X["pieces"], X["dong_markets"], market_tables["markets"])
+    # 4) 점포 경위도 × 10만(정수)과 행정동 번호 (dongs.markets_geo.features의 순서). 행정동 경계에 없는 점포는 −1
+    stores_table = processed("stores06")
+    stores_table = stores_table[stores_table["snapshot"].eq(snap)].sort_values(["region"], kind="stable").reset_index(drop=True)
+    dong_index = {f["properties"]["market_id"]: position for position, f in enumerate(dongs["markets_geo"]["features"])}
     dong_stores = X["dong_stores"]
     assert dong_stores["상가업소번호"].is_unique
     dong_of_store = dong_stores.set_index("상가업소번호")["market_id"]
-    for reg, q in st.groupby("region"):
-        stores[reg]["dong"] = [dong_index.get(dong_id, -1) for dong_id in q["상가업소번호"].map(dong_of_store)]
+    stores = {}
+    for region, q in stores_table.groupby("region"):
+        stores[region] = {"lon": (q["경도"].astype(float) * 1e5).round().astype(int).tolist(),
+                          "lat": (q["위도"].astype(float) * 1e5).round().astype(int).tolist(),
+                          "dong": [dong_index.get(dong_id, -1) for dong_id in q["상가업소번호"].map(dong_of_store)]}
     curves = _web_curves(cfg, X)
-    # 지역 박스(탭 1·2): 효과가 있는 업종 묶음의 지역 일평균 실제 매출 × 지역 전체 효과.
-    #   팀 모형의 효과가 없는 묶음(공통 업종 밖, 상권 추정 제외 업종)의 매출에는 효과를 곱하지 않는다 (coverage = 효과가 있는 묶음 ÷ 배분 가능 매출)
-    A = rd("market", "main/amounts.csv")
-    allocatable = r[r["bundle"].ne("")].groupby("region")["amount"].sum()
-    region_box = {}
-    for reg in regions:
-        region_box[reg] = {}
-        for sc in get(cfg, "market_area.scenarios"):
-            f_ = FE[FE["region"].eq(reg) & FE["group"].eq("전체") & FE["age"].eq("전체") & FE["event"].eq(sc)].iloc[0]
-            nd = int(A.loc[A["region"].eq(reg) & A["event"].eq(sc), "n_event_days"].iloc[0])
-            covered_sales = float(allocatable[reg] * f_["coverage"])
-            daily = covered_sales / len(cal)
-            region_box[reg][sc] = {"daily_manwon": round(daily / 1e4, 1), "covered_share_pct": round(covered_sales / float(reg_tot[reg]) * 100, 1),
-                                   "effect": f_["effect"], "lo": f_["lo"], "hi": f_["hi"],
-                                   "change_day_manwon": round(daily * f_["effect"] / 100 / 1e4, 1),
-                                   "change_day_lo_manwon": round(daily * f_["lo"] / 100 / 1e4, 1),
-                                   "change_day_hi_manwon": round(daily * f_["hi"] / 100 / 1e4, 1), "n_event_days": nd}
-    consts = json.loads(rpath("market", "constants.json").read_text(encoding="utf-8"))
-    excl = rows.merge(bmap, on=["industry", "industry_group"])
-    excl_share = (excl[excl["bundle"].eq("")].groupby("region")["amount"].sum() / reg_tot * 100).round(1).to_dict()
-    # 행정동 배분 몫: 행정동 추정 매출 합 ÷ 지역 분석 업종 매출 (나머지 = 짝이 되는 점포가 없는 업종 + 지역에 점포가 없는 묶음)
-    dsum = X["dong_comp"].groupby("region")["est_sales"].sum()
-    dong_alloc = (dsum / reg_tot * 100).round(2).to_dict()
-    nostore = X["dong_region"][(X["dong_region"]["region_stores"] == 0) & (X["dong_region"]["region_sales"] > 0)]
-    nostore_share = (nostore.groupby("region")["region_sales"].sum() / reg_tot * 100).reindex(regions).fillna(0).round(2).to_dict()
+    # 5) 화면 필드와 모형 이름. 더미로 채운 필드는 model_id = "dummy" (화면에 배너)
     mid = get(cfg, "web.model_id")
-    dmy = set(X["dummy_fields"])
-    fields = [  # 화면 필드와 모형 이름. 더미로 채운 필드는 model_id = "dummy" (탭마다 배너)
-        {"key": "presets", "label": "프리셋 시나리오 결과 (변화율·등급·하루 변화 금액·묶음 기여)", "model_id": mid, "tabs": ["t1", "t2"],
-         "source": "08 노트북 (상권), 09 노트북 (행정동·묶음별)"},
-        {"key": "curves", "label": "날씨 조작과 반응 곡선 (일최고기온·일강수량 곡선, 지역 × 업종 묶음)", "model_id": DUMMY_ID if "curves" in dmy else mid,
-         "tabs": ["t1", "t2", "t3", "t4"], "source": "09 노트북 (08 노트북과 같은 팀 모형으로 기온·일강수량 격자에서 계산)"},
-        {"key": "region_fit", "label": "지역 매출선의 팀 모형 적합값", "model_id": mid, "tabs": ["t3"], "source": "08 노트북 region_daily.csv"},
-        {"key": "filter_effects", "label": "지역 효과 (업종 묶음별 프리셋)", "model_id": mid, "tabs": ["t2", "t3"], "source": "08 노트북 filter_effects.csv"},
-        {"key": "cv", "label": "예측 성능 비교 (기준·다중선형회귀·HGAM·XGBoost·LightGBM), 날씨 기여, 경기 떼어 둔 해",
-         "model_id": get(cfg, "web.performance_id"), "tabs": ["t3", "t5"],
-         "source": "05 노트북 model_summary.csv, 06 노트북 weather_contribution.csv·holdout_vs_cv.csv"},
-    ]
-    model_tables = modeling.web_tables(cfg, rd)           # 팀 모델링(05·06 노트북)의 결과를 웹 표로 바꾼 것
-    groups_all = [k for k in gnames]
+    dummy = set(X["dummy_fields"])
+    fields = [{"key": "curves", "label": "날씨를 바꾼 매출의 비율 (일최고기온·일강수량 곡선, 지역 × 업종 묶음)",
+               "model_id": DUMMY_ID if "curves" in dummy else mid, "source": "09 노트북 (08 노트북과 같은 팀 모형으로 기온·일강수량 격자에서 계산)"}]
     return _jsonable({
         "meta": {"period": [days[0], days[-1]], "snapshot": snap, "n_days": len(days), "unit": "만 원",
                  "amount_unit_note": "금액 단위는 신한카드 데이터 레이아웃 문서에 적혀 있지 않아 확인되지 않았습니다 (원으로 가정)",
-                 "event_kr": WEB_EVENT_KR, "scenarios": list(get(cfg, "market_area.scenarios")), "preset_order": get(cfg, "web.preset_order"),
-                 "vulnerability_events": get(cfg, "market_area.vulnerability")["events"], "grades": get(cfg, "market_area.vulnerability")["grades"],
-                 "per_store_band": consts["per_store_band"], "t_ref": consts["t_ref"], "excluded_share_pct": excl_share,
-                 "dong_alloc_pct": dong_alloc, "dong_nostore_share_pct": nostore_share,
-                 "min_stores": get(cfg, "market_area.min_stores"), "market_method": get(cfg, "market_area.method"),
-                 "greedy": get(cfg, "market_area.greedy"), "market_note": market_algorithm_note(cfg), "model_id": mid, "fields": fields,
-                 "dummy_fields": sorted(dmy), "generator": "notebooks/09_웹페이지_데이터_만들기.ipynb, code/analysis.py web_extra·web_data",
-                 "curve_missing_cells": X["curve_missing_cells"], "effect_ci": get(cfg, "market_area.amount_range")["effect_ci"],
-                 "date_view": get(cfg, "web.date_view"), "map": get(cfg, "web.map")},
-        "days": days, "regions": regions, "bounds": bounds, "ages": ages,
-        "groups": [{"id": k, "name": v, "market": k != WEB_OTHER} for k, v in gnames.items()],
-        "weather": weather, "region_daily": region_daily, "region_lines": region_lines,
-        "filter_effects": _records(FE, ["region", "group", "age", "event", "effect", "lo", "hi"]),
-        "region_geo": region_geo, "region_box": region_box, "stores": stores, "stations": web_stations(cfg), "market_sets": sets, "default_set": "main",
-        "dong_set": dong, "curves": curves, "response_cards": read_response_cards(cfg, groups_all),
-        # 예측 성능 비교, 날씨 기여, 경기 떼어 둔 해 (05·06 노트북)
-        # 소수 여섯째 자리까지 둔다: 넷째 자리에서 한 번 반올림한 값을 화면이 다시 반올림하면 노트북의 표와 끝자리가 달라질 수 있다
-        "model_scores": _records(model_tables["model_scores"], digits=6),
-        "weather_contribution": _records(model_tables["weather_contribution"], digits=6),
-        "holdout_scores": _records(model_tables["holdout_scores"], digits=6),
-        "modeling_meta": model_tables["meta"],
+                 "model_id": mid, "fields": fields, "dummy_fields": sorted(dummy),
+                 "generator": "notebooks/09_웹페이지_데이터_만들기.ipynb, code/analysis.py web_extra·web_data",
+                 "curve_missing_cells": X["curve_missing_cells"], "date_view": get(cfg, "web.date_view"), "map": get(cfg, "web.map")},
+        "days": days, "regions": regions,
+        "groups": [{"id": k, "name": v, "market": k != WEB_OTHER} for k, v in group_names.items()],
+        "weather": weather, "region_daily": region_daily, "markets": markets, "dongs": dongs, "stores": stores,
+        "stations": web_stations(cfg), "curves": curves,
     })
 
 
 def web_stations(cfg: dict) -> dict:
     """
-    지하철·철도역 위치를 지역마다 모음 (공식 데이터셋 15, OpenStreetMap 2025-12-31 자료, 모든 지도에 표시)
+    지하철·철도역 위치를 지역마다 모음 (공식 데이터셋 15, OpenStreetMap 2025-12-31 자료, 행정동 확대 지도에 표시)
     입력: cfg 설정(web.stations.merge_same_name_m, region.boundary_sgg_map)
     출력: dict {지역: [{name, lon, lat(경위도, 소수 6자리), n(합친 점 수)}]} — 이름·경도 순. 자료가 있는 지역은 강남·춘천뿐(경기 9개 시는 없음)
     알고리즘
@@ -2886,40 +2736,11 @@ def write_web_data(d: dict, path) -> object:
     return path
 
 
-# ----------------------------------------------------------------------------- 상권 정의 설명 (웹 탭 5)
-def market_algorithm_note(cfg: dict) -> dict:
-    """
-    웹 탭 5의 상권 정의 설명을 만듦
-    입력: cfg 설정(market_area.greedy·min_stores·gyeonggi_markets, web.market_names)
-    출력: dict — name, idea, steps(단계 글 목록), pros, cons, repro, data (값은 settings.md에서 채움)
-    알고리즘
-    1. 밀집도 감쇠·반경·문턱·최소 점포 수 값을 설정에서 읽음
-    2. 그 값을 넣어 단계·장점·단점 글을 만듦
-    """
-    ma = get(cfg, "market_area")
-    g = ma["greedy"]
-    ms = " · ".join(f"{r} {v}" for r, v in ma["min_stores"].items()) + f"개 (경기 9개 시 {ma['gyeonggi_markets']['min_stores']}개)"
-    return {"name": get(cfg, "web.market_names")["main"],
-            "idea": "점포가 가장 몰린 봉우리를 중심으로 정하고, 주변 점포를 가장 가까운 중심에 묶음",
-            "steps": [f"생활밀착 점포마다 밀집도 A = Σ exp(−{g['gamma_per_km']} × 거리 km) ({g['cutoff_m']}m 밖은 무시)",
-                      f"반경 {g['peak_radius_m']}m 안에서 A가 가장 크고 A ≥ {g['peak_min_effective']}인 점포 = 중심",
-                      f"A ≥ {g['member_min_effective']}인 점포를 {g['max_radius_m']}m 안의 가장 가까운 중심에 배정",
-                      f"점포가 {ms} 미만인 군집은 버린다",
-                      f"경계 = 중심끼리 나눈 칸 ∩ 점포 주변 {g['boundary_buffer_m']}m ∩ 중심에서 {g['max_radius_m']}m 원"],
-            "pros": ["논문 방식 (Choi 외 2025·Yu 외 2026, 서울 적용 사례)", "생활밀착 점포 대부분이 상권 안에 든다", "학습이 없어 어느 PC에서나 같은 결과",
-                     "공식 데이터만 쓴다"],
-            "cons": [f"논문에 없는 세부({g['peak_radius_m']}m, 문턱 {g['peak_min_effective']}·{g['member_min_effective']})는 우리가 정함",
-                     "원래 방법(Hidalgo 외 2020)은 가장 가까운 '배정된 점포'를 따라 붙이지만, 우리는 논문 문장대로 가장 가까운 '중심'에 배정",
-                     f"반경 {g['max_radius_m']}m라 상권이 크고 적다", "이웃한 두 상권은 중심끼리 나눈 칸의 경계에서 곧은 선으로 나뉜다"],
-            "repro": "같은 자료면 언제나 같은 결과", "data": "상가정보 (공식 데이터셋 06, 경기는 14)"}
-
-
-# ----------------------------------------------------------------------------- 웹페이지의 행정동 층·곡선 표·프리셋 표
-#   여기서 만드는 것은 네 가지다.
-#   1) 행정동 층: 상권 결과를 합치지 않고, 행정동 안의 모든 생활밀착 점포로 지역 매출을 따로 배분한다 (상권 추정과 같은 함수)
+# ----------------------------------------------------------------------------- 웹페이지의 행정동 층·상권 조각·곡선 표
+#   여기서 만드는 것은 세 가지다.
+#   1) 행정동 층: 상권 결과를 합치지 않고, 행정동 안의 모든 생활밀착 점포로 지역 매출을 따로 배분한다 (상권 추정과 같은 함수, 11 노트북도 읽음)
 #   2) 행정동 안 상권 조각의 몫: 행정동 몫 × 행정동 안 조각 몫 (상권 추정이 상권으로 더하기 전의 값)
 #   3) 곡선 표: 일최고기온 격자와 일강수량 격자에서 팀 모형의 효과를 따로 낸다 (13-2절의 team_weather_curves. 화면이 log 비율을 더함)
-#   4) 단위 × 묶음 프리셋: 상권·행정동마다 업종 묶음 하나의 시나리오 변화율(묶음 × 연령 효과를 단위의 연령 가중으로 모음)
 #   값을 얻지 못한 필드만 더미(make_dummy_curve_table)로 채우고 model_id = "dummy"를 붙인다 (settings.md web.dummy)
 WEB_ALL = "전체"
 DUMMY_ID = "dummy"
@@ -2951,48 +2772,10 @@ def dong_units(cfg: dict, stores: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFr
     return mk.reset_index(drop=True), ms.reset_index(drop=True)
 
 
-def unit_bundle_rates(cfg: dict, W: pd.DataFrame, E: pd.DataFrame, draws: dict | None, events: list[str], comp: pd.DataFrame,
-                      band: tuple[float, float], n_days: int) -> pd.DataFrame:
-    """
-    단위(상권·행정동) × 업종 묶음 × 시나리오의 변화율과 하루 변화 금액을 냄
-    입력: cfg 설정(market_area.amount_range.effect_ci) / W 단위 × 묶음 × 연령 가중치 / E 묶음 × 연령 효과(%) / draws 효과 추출값 dict 또는 None / events 시나리오 이름 목록 /
-       comp 단위 × 묶음 구성(est_sales 7~12월 합, 원) / band 점포당 매출 변동 폭 (하한, 상한) 비율 / n_days 기간 날 수
-    출력: 표 (단위 × 묶음 × 시나리오 행) — market_id, region, bundle, event, rate(%), lo·hi(95% 구간 %, draws가 없으면 빈 값), est_daily(원),
-       change_day·change_day_lo·change_day_hi(원)
-    알고리즘
-    1. 단위의 묶음 안 연령 가중 v(합 1)를 만들고 단위 × 묶음 일평균 추정 매출을 냄
-    2. 시나리오마다 효과가 있는 연령만 골라 v를 합 1로 맞추고 rate = Σ v × 효과
-    3. draws가 있으면 추출값을 같은 가중치로 모아 구간을 냄 (market_rates와 같은 근사)
-    4. 하루 변화 = 일평균 × 변화율, 범위 = {구간 두 끝(없으면 변화율)} × {변동 폭 두 끝}의 최소~최대 (market_amounts와 같은 규칙)
-    """
-    ci = get(cfg, "market_area.amount_range")["effect_ci"]
-    lo_q, hi_q = (1 - ci) / 2 * 100, (1 + ci) / 2 * 100
-    Wb = W.copy()
-    Wb["v"] = Wb["w"] / Wb.groupby(["market_id", "bundle"])["w"].transform("sum")
-    daily = (comp.set_index(["market_id", "bundle"])["est_sales"] / n_days).to_dict()
-    out = []
-    for ev in events:
-        x = Wb.merge(E[E["event"].eq(ev)][["region", "bundle", "age", "effect"]], on=["region", "bundle", "age"], how="left")
-        x = x[x["effect"].notna()]
-        for (m, reg, b), q in x.groupby(["market_id", "region", "bundle"], sort=False):
-            wk = q["v"].to_numpy() / q["v"].sum()
-            rate = float(wk @ q["effect"].to_numpy())
-            lo, hi = np.nan, np.nan
-            if draws is not None:
-                d = wk @ np.stack([draws[(reg, b, a, ev)] for a in q["age"]])
-                lo, hi = float(np.percentile(d, lo_q)), float(np.percentile(d, hi_q))
-            est = float(daily.get((m, b), 0.0))
-            rate_ends = (rate, rate) if draws is None else (lo, hi)
-            combos = [est * f * r / 100 for f in band for r in rate_ends]
-            out.append({"market_id": m, "region": reg, "bundle": b, "event": ev, "rate": rate, "lo": lo, "hi": hi, "est_daily": est,
-                        "change_day": est * rate / 100, "change_day_lo": min(combos), "change_day_hi": max(combos)})
-    return pd.DataFrame(out)
-
-
 def web_weather_refs(cfg: dict, dx: pd.DataFrame, cal: pd.DataFrame, fitted: dict) -> dict:
     """
-    웹페이지 날씨 조작의 기준값과 곡선 격자를 만듦 (settings.md web.direct)
-    입력: cfg 설정(web.direct, model.gam.heat_effect_reference) / dx 일 설명 변수(day_x_table, 지역 × 날) / cal 달력(184일) /
+    웹페이지 날씨 조작의 기준값과 곡선 격자를 만듦 (settings.md web.curves)
+    입력: cfg 설정(web.curves, model.gam.heat_effect_reference) / dx 일 설명 변수(day_x_table, 지역 × 날) / cal 달력(184일) /
        fitted 팀 모형 dict(train = 강남·춘천 날 × 업종 × 지역 행, 일강수량 rain_sum_day mm)
     출력: dict — base_temp(지역 → 기준 기온 ℃), obs_min·obs_max(지역 → 2025년 관측 일최고기온의 최저·최고 ℃),
        rain_obs_max(지역 → 2025년 관측 최대 일강수량 mm), temp_grid(기온 곡선 격자 ℃), rain_grid(일강수량 곡선 격자 mm)
@@ -3002,7 +2785,7 @@ def web_weather_refs(cfg: dict, dx: pd.DataFrame, cal: pd.DataFrame, fitted: dic
     3. 기온 격자 = temp_grid(min~max, step) + 지역마다 관측 최저·최고·기준 기온 (끝값과 기준이 격자 점이라 화면의 선형 보간이 그 점에서 정확함)
     4. 일강수량 격자 = rain_grid(min~max, step) + 지역마다 관측 최대
     """
-    d = get(cfg, "web.direct")
+    d = get(cfg, "web.curves")
     assert d["base_temp"] == "model_heat_reference"
     t_ref = heat_reference(cfg, dx, cal)
     assert isinstance(t_ref, dict), "기준 기온이 날마다 달라지는 설정(normal_tmax_day)은 웹페이지 날씨 조작에 쓰지 않는다"
@@ -3079,85 +2862,39 @@ def dong_piece_shares(cfg: dict, bmap: pd.DataFrame, stores_b: pd.DataFrame, don
     return pieces[["region", "dong_id", "market_id", "bundle", "share", "n_store"]].reset_index(drop=True)
 
 
-def read_response_cards(cfg: dict, groups: list[str]) -> list[dict]:
-    """
-    대응 카드 표를 읽음 (settings.md web.response_cards)
-    입력: cfg 설정(web.response_cards) / groups 웹 업종 묶음 목록
-    출력: 행마다 dict인 목록 — industry_group, title, text, status (모두 글자)
-    알고리즘
-    1. 저장소의 csv를 글자로 읽고 빈 값을 빈 글자로 채움
-    2. 열이 네 개 그대로인지, 묶음이 겹치지 않고 모든 웹 업종 묶음이 한 줄씩 있는지 확인함
-    """
-    p = paths()["web_dir"].parent / get(cfg, "web.response_cards")
-    c = pd.read_csv(p, dtype=str, encoding="utf-8-sig").fillna("")
-    assert list(c.columns) == ["industry_group", "title", "text", "status"], f"대응 카드 열: {list(c.columns)}"
-    assert c["industry_group"].is_unique and set(groups) <= set(c["industry_group"]), "대응 카드에 없는 업종 묶음이 있다"
-    return c.to_dict("records")
-
-
 def web_extra(cfg: dict, log=print, curve_tables: dict | None = None) -> dict:
     """
-    웹페이지에 필요한 계산을 모두 함 (09 노트북, 앞 노트북 결과·전처리 결과·팀 공유 표를 읽음)
+    웹페이지(날짜로 보기)에 필요한 계산을 모두 함 (09 노트북, 앞 노트북 결과·전처리 결과·팀 공유 표를 읽음)
     입력: cfg 설정 / log 진행 출력 함수 / curve_tables 미리 계산한 표 {"curves"}(주면 계산 대신 씀)
-    출력: dict — cal, rows, bmap, dx, E(묶음 × 연령 효과 %), term_effects, dong_markets·dong_stores·dong_comp·dong_region·dong_flow_ratio·dong_age_weights·
-       dong_vulnerability·dong_amounts(행정동 층), pieces(행정동 안 상권 조각 × 묶음 몫), unit_bundle(정의 → 단위 × 묶음 × 시나리오 표),
-       weather_refs(기준값·격자), curves(곡선 표: 일최고기온·일강수량 × 지역 × 웹 업종 묶음), curve_missing_cells, dummy_fields, event_days, band, seconds(걸린 초)
+    출력: dict — cal, rows, bmap, dong_markets·dong_stores·dong_comp·dong_region(행정동 층), pieces(행정동 안 상권 조각 × 묶음 몫),
+       weather_refs(기준값·격자), curves(곡선 표: 일최고기온·일강수량 × 지역 × 웹 업종 묶음), curve_missing_cells, dummy_fields, seconds(걸린 초)
     알고리즘
-    1. 달력·카드 행·묶음표·점포·기상 표·기준 기온을 준비함
-    2. 04 노트북의 HGAM으로 08 노트북과 같은 묶음 × 연령 효과와 부트스트랩 추출값을 만듦 (08 노트북의 bundle_age_effects.csv와 같아야 함)
-    3. 08 노트북의 점포당 매출 변동 폭과 시나리오별 이상기상일 수를 준비함
-    4. 행정동 층: 구성(배분 규칙, 08·11 노트북과 같은 함수), 연령 가중, 취약도, 시나리오 금액을 만듦
-    5. 상권 정의마다와 행정동의 단위 × 묶음 프리셋을 만듦
-    6. 곡선 표(탭 1~4): 일최고기온 격자와 일강수량 격자에서 따로 지역 × 웹 업종 묶음 효과와 부트스트랩 95% 구간을 냄
-       (프리셋과 같은 기준 기온, 실패하면 그 필드만 더미), 추정 불가 칸을 적음
-    7. 행정동 안 상권 조각의 몫을 냄 (행정동 몫 × 행정동 안 조각 몫)
+    1. 달력·카드 행·묶음표·점포·기상 표를 준비하고 04 노트북이 저장한 팀 모형(HGAM)을 읽음
+    2. 행정동 층: 지역 → 행정동 몫(배분 규칙, 08·11 노트북과 같은 함수)과 추정 매출을 만듦
+    3. 곡선 표: 일최고기온 격자와 일강수량 격자에서 따로 지역 × 웹 업종 묶음 효과와 부트스트랩 95% 구간을 냄
+       (기준 = 프리셋 폭염 효과의 기준 기온·0mm, 실패하면 그 필드만 더미), 추정 불가 칸을 적음
+    4. 행정동 안 상권 조각의 몫을 냄 (행정동 몫 × 행정동 안 조각 몫)
     """
     started = time.time()
+    # 1) 재료와 팀 모형
     cal = calendar_build(cfg)
     rows = analysis_rows(cfg)
     bmap = pd.read_csv(rpath("market", "bundles.csv"), dtype={"industry_group": str, "bundle": str}).fillna({"bundle": ""})
     stores = processed("stores06")
-    sb = market_store_bundles(cfg, stores)
-    Wx = Weather(cfg, cal)
-    dx = day_x_table(cfg, Wx, cal)
-    t_ref = heat_reference(cfg, dx, cal)
-    scen = get(cfg, "market_area.scenarios")
-    ev_vul = get(cfg, "market_area.vulnerability")["events"]
-    # 1) 팀 모형(HGAM)과 묶음 × 연령 효과 (08 노트북과 같은 계산)
+    store_bundles = market_store_bundles(cfg, stores)
+    dx = day_x_table(cfg, Weather(cfg, cal), cal)
     fitted = team_effect_model(cfg)
-    term_effects = team_term_effects(cfg, fitted, t_ref)
-    E = team_bundle_age_effects(cfg, rows, bmap, term_effects, scen)
-    E_draws = team_bundle_age_effect_draws(rows, bmap, team_term_effect_draws(cfg, fitted, t_ref), scen)
-    log(f"  팀 모형과 묶음 × 연령 효과: {len(E)}행, {time.time() - started:.0f}초")
-    # 공통 재료: 금액 폭, 시나리오별 이상기상일 수
-    consts = json.loads(rpath("market", "constants.json").read_text(encoding="utf-8"))
-    band = tuple(consts["per_store_band"])
-    ed = pd.concat([dx[evs].gt(0).all(axis=1).groupby(dx["region"]).sum().rename("n_event_days").reset_index().assign(event=name)
-                    for name, evs in scen.items()], ignore_index=True)
-    n_days = len(cal)
     # 2) 행정동 층 (08 노트북의 상권 추정과 같은 규칙. 지역 → 행정동 몫은 11 노트북과 같은 함수)
-    mk_d, ms_d = dong_units(cfg, stores)
-    comp_d, reg_d = dong_composition(cfg, rows, bmap, sb, ms_d, mk_d)
-    fr_d = market_flow_ratio(cfg, mk_d, processed("flow_age"))
-    W_d = market_age_weights(cfg, rows, bmap, comp_d, fr_d)
-    V_d = market_rates(cfg, W_d, E, E_draws, ev_vul)
-    RS_d = market_rates(cfg, W_d, E, E_draws, list(scen))
-    A_d = market_amounts(cfg, comp_d, RS_d, band, n_days, ed)
-    log(f"  행정동 층: 행정동 {len(mk_d)}개, {time.time() - started:.0f}초")
-    # 3) 단위 × 묶음 프리셋 (상권 정의마다 08 노트북 결과의 구성·연령 가중 + 행정동)
-    ub = {}
-    for key, dfn in market_definitions(cfg).items():
-        T = market_set_tables(cfg, key, dfn["main"])
-        ub[key] = unit_bundle_rates(cfg, T["age_weights"], E, E_draws, list(scen), T["composition"], band, n_days)
-    ub["dong"] = unit_bundle_rates(cfg, W_d, E, E_draws, list(scen), comp_d, band, n_days)
-    log(f"  단위 × 묶음 프리셋: {sum(len(v) for v in ub.values())}행, {time.time() - started:.0f}초")
+    dong_markets, dong_stores = dong_units(cfg, stores)
+    dong_comp, dong_region = dong_composition(cfg, rows, bmap, store_bundles, dong_stores, dong_markets)
+    log(f"  행정동 층: 행정동 {len(dong_markets)}개, {time.time() - started:.0f}초")
+    # 3) 곡선 표: 일최고기온 곡선과 일강수량 곡선을 따로, 지역 × 웹 업종 묶음, 부트스트랩 95% 구간
     refs = web_weather_refs(cfg, dx, cal, fitted)
     ext = curve_tables or {}
     dummy_fields = []
     groups = sorted(set(bmap["bundle"]) - {""}) + [WEB_OTHER, WEB_ALL]
     regions = list(get(cfg, "weather.stations"))
     grids = (("tmax_day", "temp_grid"), ("rain_sum_day", "rain_grid"))
-    # 4) 곡선 표 (탭 1~4): 일최고기온 곡선과 일강수량 곡선을 따로, 지역 × 웹 업종 묶음, 부트스트랩 95% 구간
     if "curves" in ext:
         CT = ext["curves"]
     else:
@@ -3176,14 +2913,12 @@ def web_extra(cfg: dict, log=print, curve_tables: dict | None = None) -> dict:
             dummy_fields.append("curves")
     missing_cells = sorted(set(f"{r}|{g}" for r in regions for g in groups) - set(CT["region"] + "|" + CT["group"]))
     log(f"  곡선 표: {len(CT)}행, 추정 불가 칸 {len(missing_cells)}개, {time.time() - started:.0f}초")
-    # 5) 행정동 안 상권 조각의 몫 (탭 1·4의 행정동 확대 화면)
-    pieces = dong_piece_shares(cfg, bmap, sb, ms_d, comp_d)
+    # 4) 행정동 안 상권 조각의 몫 (행정동 확대 화면)
+    pieces = dong_piece_shares(cfg, bmap, store_bundles, dong_stores, dong_comp)
     log(f"  행정동 안 상권 조각: {pieces[['dong_id', 'market_id']].drop_duplicates().shape[0]}개, {time.time() - started:.0f}초")
-    return {"cal": cal, "rows": rows, "bmap": bmap, "dx": dx, "E": E, "term_effects": term_effects,
-            "dong_markets": mk_d, "dong_stores": ms_d,
-            "dong_comp": comp_d, "dong_region": reg_d, "dong_flow_ratio": fr_d, "dong_age_weights": W_d, "dong_vulnerability": V_d,
-            "dong_amounts": A_d, "pieces": pieces, "unit_bundle": ub, "weather_refs": refs, "curves": CT,
-            "curve_missing_cells": missing_cells, "dummy_fields": dummy_fields, "event_days": ed, "band": band, "seconds": time.time() - started}
+    return {"cal": cal, "rows": rows, "bmap": bmap, "dong_markets": dong_markets, "dong_stores": dong_stores, "dong_comp": dong_comp,
+            "dong_region": dong_region, "pieces": pieces, "weather_refs": refs, "curves": CT, "curve_missing_cells": missing_cells,
+            "dummy_fields": dummy_fields, "seconds": time.time() - started}
 
 
 # ==============================================================================================================
