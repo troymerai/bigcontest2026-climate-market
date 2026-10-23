@@ -502,7 +502,7 @@ model:
 # -----------------------------------------------------------------------------
 # 성능평가. 코드가 읽는 값은 cv_block·cv_scheme(팀 공유 표의 날짜 분할표를 만들 때 값이 맞는지 확인)과
 #   event_days(팀 모델링 성능 표의 이상기상일 표시)다.
-#   나머지(cell_key, metric_main·metric_secondary, m0)는 처음 계획한 성능평가의 정의이고, 코드가 읽지 않는다.
+#   나머지(cell_key, metric_main·metric_secondary)는 코드가 읽지 않는다.
 #   예측 성능은 팀 모델링(modeling 절, 05·06 노트북)으로 본다
 # -----------------------------------------------------------------------------
 evaluation:
@@ -515,8 +515,6 @@ evaluation:
   metric_main: "mae_log_amount_event_days"
   metric_secondary: "mae_log_amount_all_days"
   event_days: ["heat", "rain"]
-  # M0 비교 기준: 같은 요일, 앞뒤 3주 평상시 날 매출의 평균. 참고할 평상시 날이 min_ref보다 적으면 예측할 수 없는 날로 둔다
-  m0: {n_week: 3, stat: "mean", normal_days_only: true, min_ref: 1}
 
 # -----------------------------------------------------------------------------
 # 팀 모델링 (노트북 04·05·06, code/modeling.py). 팀이 R로 쓴 모델링 코드와
@@ -1016,7 +1014,7 @@ gyeonggi:
     supplementary: ["2022-01-01", "2026-03-31"]                # 보조: 자료 전체 기간
     # 떼어 둔 해 성능평가: 학습 2022~2024년 7~12월, 시험 2025년 7~12월 (시험은 한 번만)
     holdout: {train_years: [2022, 2023, 2024], test_years: [2025],
-              m0_weeks_back: 3, min_train_days: 50, boot_reps: 2000}   # M0 = 시험 기간 안 같은 요일 앞선 1~3주 평상시 날, 칸마다 학습 날 50일 미만이면 예측 안 함
+              min_train_days: 50, boot_reps: 2000}   # 칸마다 학습 날 50일 미만이면 예측 안 함
 
   # 시 (파일 이름의 시 이름 → 시군구 코드). 주 분석은 51개월이 모두 있는 9개 시 중 용인을 뺀 8개
   #   용인은 AWS 549의 빈 시간이 2025년 29%, 2026년 1~3월 48%라 뺀다

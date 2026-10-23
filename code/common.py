@@ -130,7 +130,7 @@ SCHEMA = {
     "model.gam.heat_effect_reference": _u(["non_heat_jul_aug_median", "normal_tmax_day"]),
     "evaluation.cv_block": _u(["week"]), "evaluation.cv_scheme": _u(["leave_one_block_out"]),
     "evaluation.metric_main": _u(["mae_log_amount_event_days"]), "evaluation.metric_secondary": _u(["mae_log_amount_all_days"]),
-    "evaluation.event_days": _u(), "evaluation.m0": _u(kind=MAP), "evaluation.cell_key": _u(["industry"]),
+    "evaluation.event_days": _u(), "evaluation.cell_key": _u(["industry"]),
     "subway.stations": _u(kind=MAP), "subway.lines": _u(kind=MAP),
     "warnings.target": _u(kind=MAP), "warnings.types": _u(),
     "market_area.main_snapshot": _u(), "market_area.allocation": _u(["dong_then_market_piece"]),
