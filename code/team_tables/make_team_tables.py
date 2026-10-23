@@ -464,7 +464,7 @@ t = pd.read_csv("{NAME}.csv", encoding="utf-8-sig", dtype={{"ksic_group": str}},
 | | cv_fold | 강남·춘천만: 교차검증 겹(1\\~{int(day['cv_fold'].max())}). k번째 겹에서는 cv_fold가 k인 날이 시험, 나머지가 학습. 경기는 빈칸 |
 | | holdout | 경기만: 학습({tl(min(G['period']['holdout']['train_years']))}\\~{max(G['period']['holdout']['train_years'])}년) 또는 시험({', '.join(map(str, G['period']['holdout']['test_years']))}년). 시험 해는 모형을 고르는 데 쓰지 않고 마지막에 한 번만 예측합니다. 강남·춘천은 빈칸 |
 
-날씨는 지역마다 그 지역의 관측소 값입니다. 포천의 습도는 동두천 종관기상관측(ASOS) 값이라 고습도일이 많이 잡힙니다(02 노트북 10절).
+날씨는 지역마다 그 지역의 관측소 값입니다. 포천의 습도는 동두천 종관기상관측(ASOS) 값이라 고습도일이 많이 잡힙니다(02 노트북 9절).
 관측값이 없어 빈칸인 날: {", ".join(WXNA) or "없음"}. 습도가 빈 날의 고습도일 표시는 0입니다(노트북과 같음).
 
 ## 자주 쓰는 모양

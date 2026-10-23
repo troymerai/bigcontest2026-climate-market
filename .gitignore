@@ -10,12 +10,12 @@ dataset/raw/*
 dataset/processed/
 dataset/results/*
 # 예외: 팀 공유 분할표 (날짜와 겹 번호뿐, 카드 값 없음)
-#   fold_table.csv  09 노트북이 만드는 날짜 → 겹 표 (월 층화 날짜 5겹)
-!dataset/results/09_예측_성능/
-dataset/results/09_예측_성능/*
-!dataset/results/09_예측_성능/fold_table.csv
+#   fold_table.csv  05 노트북이 만드는 날짜 → 겹 표 (월 층화 날짜 5겹)
+!dataset/results/05_예측_성능/
+dataset/results/05_예측_성능/*
+!dataset/results/05_예측_성능/fold_table.csv
 
-# 예외: 웹페이지 데이터 web/data/data.js (카드 데이터에서 나온 값, 13 노트북이 만든다)는 올린다.
+# 예외: 웹페이지 데이터 web/data/data.js (카드 데이터에서 나온 값, 09 노트북이 만든다)는 올린다.
 #   심사용 웹페이지를 이 저장소에서 배포하려면 함께 있어야 한다. 배포 링크는 대회 평가 기간에 심사위원에게만 전달한다
 
 # 노트북 PDF (출력에 카드 값이 있음)

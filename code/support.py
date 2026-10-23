@@ -1,11 +1,11 @@
-"""지원 대상 선정과 대응 (노트북 14가 부른다).
+"""지원 대상 선정과 대응 (노트북 10이 부른다).
 
 이상기상의 피해 규모를 구간과 함께 내고, 문헌(한국은행 BOK 이슈노트 ①~⑥)의 수치를 붙여
 "지역 × 업종"(1차)과 "상권"(2차)마다 단기 쿠폰 감쇄와 장기 대응을 한 줄씩 묶는다.
 범위: 기상현상이 매출에 주는 단기 영향만 다룬다. 물가(원가) 경로는 범위에서 뺐다.
 
-- 피해율: 12 노트북과 같은 업종별 HGAM(08 노트북이 저장한 것)을 쓰고, 95% 구간은 08 노트북의 주 단위 블록 부트스트랩 추출값에서 낸다.
-- 피해액: 이상기상일의 실제 매출 × (exp(기준 날씨 예측 − 실제 날씨 예측) − 1). 12 노트북 8절의 반사실과 같은 규칙이다.
+- 피해율: 08 노트북과 같은 업종별 HGAM(04 노트북이 저장한 것)을 쓰고, 95% 구간은 04 노트북의 주 단위 블록 부트스트랩 추출값에서 낸다.
+- 피해액: 이상기상일의 실제 매출 × (exp(기준 날씨 예측 − 실제 날씨 예측) − 1). 08 노트북 8절의 반사실과 같은 규칙이다.
 - 순피해: HGAM에 전날·다음 날 log(1 + 강수량)의 업종 공통 곡선을 더해 경기(2022~2024년)로 맞춰, 강수일 손실 가운데 앞뒤 날에 되돌아오는 몫을 잰다.
 - 기대피해: 장기 관측(서울 ASOS 108, 춘천 ASOS 101)으로 하반기 강수일의 평년 빈도와 강수량 분포를 구해 HGAM의 강수 곡선에 넣는다.
 - 쿠폰·장기 대응: 문헌 수치는 settings.md support 절에 있다.
@@ -133,7 +133,7 @@ def cell_effects(changes: pd.DataFrame) -> pd.DataFrame:
     알고리즘
     1. 행마다 피해액 = 실제 매출 × (exp(−log 변화) − 1)을 폭염·강수 따로 계산
     2. 지역 × 업종마다 폭염일, 강수일, 강한 비가 온 강수일을 고름
-    3. log_heat·log_rain = 그 날들의 log 변화 평균 (12 노트북 팀 효과와 같은 정의), log_rain_strong = 강한 비 날 평균 − 강수일 평균
+    3. log_heat·log_rain = 그 날들의 log 변화 평균 (08 노트북 팀 효과와 같은 정의), log_rain_strong = 강한 비 날 평균 − 강수일 평균
     4. loss_heat·loss_rain·loss_strong_day = 그 날들의 하루 피해액 평균, 그 날이 없으면 빈 값
     5. 칸의 하루 평균 매출과 rain_coef·temp_coef의 날 평균을 붙임
     """
@@ -168,7 +168,7 @@ def bootstrap_cell_effects(cfg: dict, fitted: dict, t_ref: dict) -> tuple[pd.Dat
     출력: 튜플 (point 표: 지역 × 업종 26행, cell_effects 열 / draws 표: 추출 × 지역 × 업종, 같은 열 + draw)
     알고리즘
     1. train 행으로 weather_changes → cell_effects 해서 점추정을 냄
-    2. weather_change_draws로 모든 추출의 날씨 몫을 한 번에 냄 (08 노트북이 저장한 주 단위 블록 부트스트랩 계수, modeling.hgam.bootstrap)
+    2. weather_change_draws로 모든 추출의 날씨 몫을 한 번에 냄 (04 노트북이 저장한 주 단위 블록 부트스트랩 계수, modeling.hgam.bootstrap)
     3. 추출마다 그 열로 _change_frame → cell_effects 하고 draw 번호를 붙임
     4. 추출 표를 이어 붙임 (날은 강남·춘천의 원래 날 그대로, 계수의 불확실성만 반영)
     """
@@ -233,7 +233,7 @@ def region_effects(point: pd.DataFrame, draws: pd.DataFrame, ci: list[float]) ->
     입력: point 점추정 표 (지역 × 업종 26행) / draws 추출값 표 (추출 × 지역 × 업종) / ci 하한·상한 백분위
     출력: 표 (지역 × 항 2개 = heat·rain) — effect_pct(%), lo·hi(%)
     알고리즘
-    1. 지역마다 칸 효과를 %로 바꿔 칸의 하루 평균 매출(184일 매출에 비례)로 가중 평균 → 점추정 (12 노트북 5-2절과 같은 가중)
+    1. 지역마다 칸 효과를 %로 바꿔 칸의 하루 평균 매출(184일 매출에 비례)로 가중 평균 → 점추정 (08 노트북 5-2절과 같은 가중)
     2. 지역 × 추출마다 같은 가중 평균
     3. 지역마다 추출값의 ci 분위로 lo·hi를 냄
     """
@@ -994,7 +994,7 @@ LONG_TERM = {
 def cell_card(r) -> dict:
     """
     지역 × 업종 카드 한 장의 항목 글을 만듦 (항목마다 근거 표시)
-    입력: r 14 노트북 cells 표의 한 행 (지역 × 업종; 효과 %, 피해 원, 순피해 비율, 자격, 유형, 쿠폰 열)
+    입력: r 10 노트북 cells 표의 한 행 (지역 × 업종; 효과 %, 피해 원, 순피해 비율, 자격, 유형, 쿠폰 열)
     출력: dict {title, damage, select, coupon, long_term, heat} — 글
     알고리즘
     1. damage: 강수일·폭염일을 같은 단계로 하루 효과(구간), 하루 피해액, 하반기 기대피해(구간), 하루 순피해와 순피해 비율을 적음
@@ -1058,7 +1058,7 @@ TYPE_SHORT = {1: "1유형(피해 큼 · 회복력 낮음, 우선 지원)", 2: "2
 def response_card_text(r) -> str:
     """
     웹페이지 대응 카드의 지역 한 줄(HTML)을 만듦
-    입력: r 14 노트북 cells 표의 한 행 (지역 × 업종, cell_card와 같은 열)
+    입력: r 10 노트북 cells 표의 한 행 (지역 × 업종, cell_card와 같은 열)
     출력: 글 (HTML, "<b>지역</b>: 머리<br>· 단기: ...<br>· 장기: ...")
     알고리즘
     1. 머리: 자격 미달이면 효과의 95% 구간이 모두 0을 포함한다는 글, 아니면 유형·안정성·효과·하반기 순기대피해
@@ -1089,7 +1089,7 @@ def response_card_text(r) -> str:
 
 def response_cards(template: pd.DataFrame, cells: pd.DataFrame, big_share: dict) -> pd.DataFrame:
     """
-    웹페이지 대응 카드 표를 14 노트북 결과로 채운 초안을 만듦
+    웹페이지 대응 카드 표를 10 노트북 결과로 채운 초안을 만듦
     입력: template 지금의 response_cards.csv (업종 묶음 행, industry_group·title) / cells 지역 × 업종 표 (26행)
         / big_share {지역: 종합 소매(471) 매출 가운데 백화점·쇼핑몰·면세점 몫 0~1}
     출력: 표 (template와 같은 행) — industry_group, title(그대로), text(HTML), status("draft_14")
@@ -1120,7 +1120,7 @@ def response_cards(template: pd.DataFrame, cells: pd.DataFrame, big_share: dict)
                 note += (f" 강남 종합 소매 매출의 {big_share['강남']:.0%}는 백화점·쇼핑몰·면세점 몫입니다 [우리 자료]. 백화점·면세점은 소비쿠폰 사용불가 업종(⑤ 3쪽 각주 2)이고 [문헌 인용], "
                          f"이 매장들은 대부분 소상공인 지원 대상이 아니라 소상공인 피해는 이보다 작습니다 [추론].")
             lines.append(note)
-        lines.append("<small>강수일과 폭염일을 같은 방식으로 셈. 순피해는 경기 2022~2024년 업종 비율을 옮긴 값 [추론]. 자세한 근거는 14 노트북</small>")
+        lines.append("<small>강수일과 폭염일을 같은 방식으로 셈. 순피해는 경기 2022~2024년 업종 비율을 옮긴 값 [추론]. 자세한 근거는 10 노트북</small>")
         texts.append("<br>".join(lines))
     out["text"] = texts
     out["status"] = "draft_14"
@@ -1153,14 +1153,14 @@ def situations(cfg: dict) -> pd.DataFrame:
         {"no": 3, "situation": "비·폭염 피해가 해마다 되풀이될 때", "when": "해마다 하반기에 비·폭염 피해가 쌓이는 칸. 순기대피해율(비 + 폭염)과 회복력 부족이 지역 안 상위 30%에 드는지로 4유형을 나눔",
          "horizon": "장기 (해마다)", "basis": "유형은 [우리 자료], 대응은 ④ [문헌 인용]"},
         {"no": 4, "situation": "폭염", "when": f"일최고기온 {heat}℃ 이상인 날이 이어진 기간이 끝난 직후", "horizon": "단기 (1~2개월)",
-         "basis": "피해는 [우리 자료], 쿠폰 상쇄는 ⑤ [문헌 적용]. 폭염일 아침(06~11시) 매출이 오후에 견줘 약 10% 많은 것(07 노트북 N5)은 영업시간 조정의 참고로만 씀"},
+         "basis": "피해는 [우리 자료], 쿠폰 상쇄는 ⑤ [문헌 적용]"},
     ])
 
 
 def _after_event_row(r: dict, event: str) -> tuple:
     """
     상황 2(비 온 뒤)·4(폭염)의 정책 한 줄을 고름 (두 상황이 같은 규칙)
-    입력: r 14 노트북 cells 표의 한 행 (지역 × 업종, + strong_pct·strong_lo·strong_hi %) / event "rain" 또는 "heat"
+    입력: r 10 노트북 cells 표의 한 행 (지역 × 업종, + strong_pct·strong_lo·strong_hi %) / event "rain" 또는 "heat"
     출력: 튜플 (status, policy, numbers, basis, short) — 글 5개
     알고리즘
     1. event에 맞는 효과(%)·구간·자격·쿠폰 적용·하루 순피해(원)·하반기 순피해(원)를 고르고 수치 글을 만듦 (강수면 강한 비 효과도)
@@ -1202,7 +1202,7 @@ def _after_event_row(r: dict, event: str) -> tuple:
 def policy_rows(cfg: dict, r: dict) -> list:
     """
     지역 × 업종 한 칸의 상황 1~4 정책 행을 만듦
-    입력: cfg 설정(settings.md support.prevention) / r 14 노트북 cells 표의 한 행 (지역 × 업종, + strong_pct·strong_lo·strong_hi %)
+    입력: cfg 설정(settings.md support.prevention) / r 10 노트북 cells 표의 한 행 (지역 × 업종, + strong_pct·strong_lo·strong_hi %)
     출력: list (dict 4개) — region, industry, ksic_group, type, eligible, no(1~4), status, policy, numbers, basis, short
     알고리즘
     1. 상황 1(비 예보): 강수 자격이 없으면 해당 없음 / 순피해 비율이 weak_net_ratio보다 작으면 안내만 / 아니면 예보 안내 + 업종 예방 수단(배달·온라인·예약 조정)
@@ -1316,7 +1316,7 @@ def region_policy_summary(cells: pd.DataFrame, region_eff: pd.DataFrame) -> dict
                          "→ 4번 상황(폭염 기간 뒤 단기 대응)")
         else:
             heat_line = "폭염: 피해가 확인된 업종이 없음 → 매출 지원 없음"
-        lines.append(f"{heat_line}. 폭염일에는 아침(06~11시) 매출이 오후에 견줘 약 10% 많아 영업시간 조정의 참고로만 씀(07 노트북 N5) [우리 자료]")
+        lines.append(heat_line)
         out[region] = lines
     return out
 
@@ -1336,7 +1336,7 @@ def playbook_markdown(cfg: dict, pb: pd.DataFrame, cells: pd.DataFrame, summary:
     sit = situations(cfg)
     order_type = {1: 0, 2: 1, 3: 2, 4: 3}
     L = ["# 지역 × 업종 상황별 정책표", "",
-         "14 노트북(지원 대상과 대응)의 결과로 만든 표입니다. 지역 × 업종마다 **어떤 상황에서 어떤 정책을 쓰는가**를 적습니다. "
+         "10 노트북(지원 대상과 대응)의 결과로 만든 표입니다. 지역 × 업종마다 **어떤 상황에서 어떤 정책을 쓰는가**를 적습니다. "
          "금액은 모두 신한카드 결제 기준이고, 모든 결과는 탐색적입니다.", "",
          "근거 표시: [우리 자료] 공식 데이터셋으로 계산, [문헌 인용] 한국은행 BOK 이슈노트 ①~⑥의 값·문장, [문헌 적용] 문헌 값을 우리 지역·업종에 옮겨 계산, "
          "[추론] 자료로 확인하지 않은 판단, [제안] 우리가 제안하는 대응.", "",
@@ -1367,7 +1367,7 @@ def playbook_markdown(cfg: dict, pb: pd.DataFrame, cells: pd.DataFrame, summary:
                 L.append(f"- 주의: 이 칸 매출의 {r['big_store_share']:.0%}는 백화점·쇼핑몰·면세점 몫 [우리 자료]. 소상공인 피해는 이보다 작음 [추론]")
             L.append("")
     L += ["## 상권 (2차)", "",
-          "상권 값은 지역 × 업종 값을 상권의 업종 구성으로 나눈 추정입니다. 경기에서 이 배분의 오차가 커서(14 노트북 8절), 1유형으로 확정되는 상권은 없습니다. "
+          "상권 값은 지역 × 업종 값을 상권의 업종 구성으로 나눈 추정입니다. 경기에서 이 배분의 오차가 커서(10 노트북 8절), 1유형으로 확정되는 상권은 없습니다. "
           "그래서 **상권 단위로 따로 지원 대상을 고르지 않고, 위 지역 × 업종 정책을 상권 지도에 펼쳐 보는 데 씁니다.** "
           "\"검토\" 상권은 1유형 업종 정책을 먼저 적용해 볼 후보입니다.", "",
           "| 상권 | 행정동 | 하반기 순기대피해 | 순기대피해율 | 점포 | 폐업률 | 유형 | 1유형 확률 | 안정성 | 피해 큰 업종 |", "|---|---|---|---|---|---|---|---|---|---|"]
@@ -1376,7 +1376,7 @@ def playbook_markdown(cfg: dict, pb: pd.DataFrame, cells: pd.DataFrame, summary:
         cr = f"{r['closure_rate']:.0%}" if pd.notna(r["closure_rate"]) else "—"
         L.append(f"| {r['market_id']} | {r['dong']} | {won(r['expected'])} | {r['exp_rate']:.2%} | {int(r['n_store'])} | {cr} | {int(r['type'])} | {r['p_type1']:.0%} | {r['stability']} | {r['top_industries']} |")
     L += ["", "## 쓰지 않는 것", "",
-          "- ①의 −7%를 빌린 폭염 시나리오 B: 14 노트북 부록(10절)에만 둡니다. 본문의 폭염 피해는 우리 모형(HGAM)의 값입니다.",
+          "- ①의 −7%를 빌린 폭염 시나리오 B: 10 노트북 부록(10절)에만 둡니다. 본문의 폭염 피해는 우리 모형(HGAM)의 값입니다.",
           "- 물가(원가) 경로: 극한기상이 식재료·운영비·인건비를 올리는 경로(③)는 기상현상의 단기 매출 영향이 아니고 우리 자료로 확인하지 않아 지원 범위에서 뺐습니다.",
           "- 분석 업종(공통 업종 13개) 밖의 업종 묶음(452·453·473·475·551·752·861·902·952·969, 상권 추정 제외 업종)은 판정하지 않습니다. "
           "473·475·551·952는 하루 매출이 크게 흔들려 분석에서 뺀 업종입니다.", ""]
@@ -1384,7 +1384,7 @@ def playbook_markdown(cfg: dict, pb: pd.DataFrame, cells: pd.DataFrame, summary:
 
 
 # ==============================================================================================================
-# 10. 예산 배분: 지역(시·구) → 행정동 → 상권 조각 (노트북 15)
+# 10. 예산 배분: 지역(시·구) → 행정동 → 상권 조각 (노트북 11)
 #   몫 = 필요액 ÷ 지역 필요액 합. 필요액 N_u = Σ 묶음 b (단위 u의 추정 매출_b × 순기대피해율_b)
 #   추정 매출: 지역 → 행정동은 세세분류 점포 무게와 유동인구 변환(analysis.dong_composition), 행정동 → 상권 조각은 같은 점포 무게
 # ==============================================================================================================
@@ -1666,7 +1666,7 @@ def budget_backtest(cfg: dict, table: pd.DataFrame, alloc_sales: pd.DataFrame, a
 
 def budget_tool(cells: pd.DataFrame) -> pd.Series:
     """
-    지역 × 업종에 배정한 돈을 쓰는 정책 이름을 짧게 정함 (14 노트북 11절 정책표의 2·3번 상황을 짧게)
+    지역 × 업종에 배정한 돈을 쓰는 정책 이름을 짧게 정함 (10 노트북 11절 정책표의 2·3번 상황을 짧게)
     입력: cells 지역 × 업종 표 (26행, eligible, coupon_applies, type)
     출력: Series (index = (region, ksic_group)) — 정책 글 (예: "소비쿠폰 + 유동성 지원", 없으면 "—")
     알고리즘
@@ -1742,7 +1742,7 @@ def budget_markdown(cfg: dict, tables: dict, bt: dict, markets_v: pd.DataFrame) 
     m = bt["mean"]
     rule_ok = m[ALGORITHM] > m["점포 수 비례"]
     L = ["# 예산 배분표: 지역 → 행정동 → 상권", "",
-         f"15 노트북(예산 배분)의 결과입니다. 지역(시·구)마다 예시 예산 **{won(B)}** 을 행정동으로, 다시 행정동 안의 상권 조각과 \"상권 밖\"으로 나눕니다. "
+         f"11 노트북(예산 배분)의 결과입니다. 지역(시·구)마다 예시 예산 **{won(B)}** 을 행정동으로, 다시 행정동 안의 상권 조각과 \"상권 밖\"으로 나눕니다. "
          "금액은 신한카드 결제 기준의 피해 추정에서 온 몫이고, 모든 결과는 탐색적입니다.", "",
          "## 방법", "",
          "- 단위 u의 배정액 = B × N_u ÷ Σ N (B: 지역 예산, N_u: 단위 u의 필요액, Σ N: 지역 필요액 합)",
@@ -1753,7 +1753,7 @@ def budget_markdown(cfg: dict, tables: dict, bt: dict, markets_v: pd.DataFrame) 
          "- 상권 조각 = 상권 경계 ∩ 행정동 경계. 상권에 들지 않는 점포의 몫은 행정동의 \"상권 밖\"으로 남깁니다.",
          f"- 구간: 효과 추출값 × 경기 배분 오차로 {p['n_draws']}번 다시 낸 배정액의 {q[0]}~{q[1]}%.",
          "- 민감도: 필요액 × (1 + 행정동 회복력 부족 지수 0~1). 점포당 매출이 낮고 폐업률이 높은 행정동에 최대 2배 가중.",
-         "- 업종별 정책은 14 노트북 11절 정책표: 소비쿠폰(근거 A·B이고 순피해가 있는 업종), 유동성 지원(1유형), 예방 투자(2유형) 등.", "",
+         "- 업종별 정책은 10 노트북 11절 정책표: 소비쿠폰(근거 A·B이고 순피해가 있는 업종), 유동성 지원(1유형), 예방 투자(2유형) 등.", "",
          "**읽을 때 주의** [추론]: HGAM의 업종 피해율은 지역마다 하나라서, 행정동 사이 차이는 업종 구성과 크기에서만 납니다. "
          "그래서 배정은 대체로 행정동 매출 규모를 따라갑니다(아래 지역별 \"매출 비례와의 겹침\").", "",
          "## 경기 검증 (행정동, 규칙은 결과를 보기 전에 정함)", "",

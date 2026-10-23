@@ -1,4 +1,4 @@
-"""팀 모델링: 업종별 HGAM으로 날씨 효과를 재고, 같은 구조로 예측 성능을 비교한다 (노트북 08·09·10이 부르고, 12~15는 저장한 HGAM을 읽는다).
+"""팀 모델링: 업종별 HGAM으로 날씨 효과를 재고, 같은 구조로 예측 성능을 비교한다 (노트북 04·05·06이 부르고, 08~11은 저장한 HGAM을 읽는다).
 
 팀이 R로 쓴 코드를 파이썬으로 옮긴 것이다. 원래 R 코드와 팀원이 R로 돌린 결과표는 docs/team_modeling/ 에 있다.
 - 업종별 모델 (docs/team_modeling/업종별_모델/): 이 파일의 본문.
@@ -11,10 +11,10 @@ HGAM (업종마다 하나, 10개 지역이 다 들어간다)
                   + f_지역(일최고기온) + g_지역(log(1 + 일강수량))      지역별 곡선 차이 (지역끼리 더하면 0)
   R의 mgcv와 같은 것이 파이썬에 없어 직접 짰다(파이썬 근사). 곡선 기저는 thin plate regression spline(mgcv의 bs = "tp"),
   지역별 차이는 mgcv의 bs = "sz"와 같은 짜임(지역마다 같은 기저, 지역끼리 계수의 합 0, 지역마다 벌점 하나), 곡선의 부드러움은 REML로 고른다.
-  mgcv의 bam(discrete = TRUE)과 계산 방법이 달라 값이 조금 다르다. 팀원 R 결과가 기준 결과이고, 차이는 08·09 노트북에 표로 둔다.
+  mgcv의 bam(discrete = TRUE)과 계산 방법이 달라 값이 조금 다르다. 팀원 R 결과가 기준 결과이고, 차이는 04·05 노트북에 표로 둔다.
 
 정의값(업종, 겹 수, 난수 씨앗, 입력 열, 트리 설정, HGAM의 기저 크기·부트스트랩·시나리오)은 settings.md의 modeling 절에서 읽는다.
-09·10 노트북이 저장한 결과를 웹페이지 표로 바꾸는 함수(web_tables)는 13 노트북에서 analysis.web_data가 부른다.
+05·06 노트북이 저장한 결과를 웹페이지 표로 바꾸는 함수(web_tables)는 09 노트북에서 analysis.web_data가 부른다.
 """
 from __future__ import annotations
 
@@ -713,7 +713,7 @@ class IndustryHGAM:
     """업종 하나의 HGAM. fit(rows)로 맞추고 predict(rows)로 log(1 + 매출)을 예측한다.
 
     settings = settings.md modeling.hgam. use_weather가 False면 날씨 곡선 없이 달력 항만 둔 다중선형회귀다
-    (팀원 industry_cv.R의 "날씨 제외 버전"). extra_smooths = [(열 이름, 기저 크기)]는 업종 공통 곡선을 더 넣을 때 쓴다 (14 노트북의 순피해).
+    (팀원 industry_cv.R의 "날씨 제외 버전"). extra_smooths = [(열 이름, 기저 크기)]는 업종 공통 곡선을 더 넣을 때 쓴다 (10 노트북의 순피해).
     """
 
     def __init__(self, settings: dict, use_weather: bool = True, extra_smooths: tuple = ()):
@@ -1739,12 +1739,12 @@ def vulnerability_rank(effects: pd.DataFrame, cfg: dict) -> pd.DataFrame:
 
 
 # ==============================================================================================================
-# 10. 저장한 HGAM 읽기 (08 노트북이 저장하고 12~15 노트북과 웹페이지 계산이 읽는다)
+# 10. 저장한 HGAM 읽기 (04 노트북이 저장하고 08~11 노트북과 웹페이지 계산이 읽는다)
 #   효과·구간을 낼 때마다 다시 맞추지 않으려고 맞춘 계수와 부트스트랩 추출값을 그대로 저장한다 (dataset/results, git에 올리지 않음)
 # ==============================================================================================================
 def hgam_path(cfg: dict):
     """
-    저장한 HGAM 파일의 경로를 냄 (08 노트북 결과 폴더)
+    저장한 HGAM 파일의 경로를 냄 (04 노트북 결과 폴더)
     입력: cfg 설정(settings.md)
     출력: 경로 (results_dir / 효과 결과 폴더 / modeling.hgam.saved_file)
     알고리즘
@@ -1771,16 +1771,16 @@ def save_effect_models(model: HGAMByIndustry, cfg: dict):
 
 def load_effect_models(cfg: dict) -> HGAMByIndustry:
     """
-    08 노트북이 저장한 업종별 HGAM을 읽음
+    04 노트북이 저장한 업종별 HGAM을 읽음
     입력: cfg 설정(settings.md)
     출력: HGAMByIndustry (업종마다 계수와 부트스트랩 추출값)
     알고리즘
-    1. 파일이 없으면 08 노트북을 돌리라는 오류를 냄
+    1. 파일이 없으면 04 노트북을 돌리라는 오류를 냄
     2. pickle을 읽어 돌려줌
     """
     path = hgam_path(cfg)
     if not path.exists():
-        raise FileNotFoundError(f"{common.rel(path)} 가 없습니다. 먼저 08 노트북(효과 모형)을 돌리세요: python run_all.py --only 08")
+        raise FileNotFoundError(f"{common.rel(path)} 가 없습니다. 먼저 04 노트북(효과 모형)을 돌리세요: python run_all.py --only 08")
     with open(path, "rb") as file:
         return pickle.load(file)
 
@@ -1997,9 +1997,9 @@ def effect_heatmap(axis, effect_grid: pd.DataFrame, marked_grid: pd.DataFrame, l
 
 
 # ==============================================================================================================
-# 13. 웹페이지에 보여 줄 표 (13 노트북에서 analysis.web_data가 부른다)
+# 13. 웹페이지에 보여 줄 표 (09 노트북에서 analysis.web_data가 부른다)
 # ==============================================================================================================
-# 웹 표의 이름 → (결과 폴더의 키, 파일 이름). 폴더 키는 analysis.RESULT_DIRS의 키다 (evaluation = 09 노트북, sensitivity = 10 노트북)
+# 웹 표의 이름 → (결과 폴더의 키, 파일 이름). 폴더 키는 analysis.RESULT_DIRS의 키다 (evaluation = 05 노트북, sensitivity = 06 노트북)
 WEB_RESULT_FILES = {
     "model_scores": ("evaluation", "model_summary.csv"),
     "weather_contribution": ("sensitivity", "weather_contribution.csv"),
@@ -2011,9 +2011,9 @@ def web_tables(cfg: dict, read_result) -> dict:
     """
     웹페이지(탭 3의 성능 표, 탭 5의 5·6절)에 보여 줄 표 세 개와 설명 글용 설정값을 냄
     입력: cfg 설정(settings.md) / read_result 결과 파일을 표로 읽는 함수 (폴더 키, 파일 이름 → 표, analysis.web_data가 넘김)
-    출력: dict — model_scores (자료 × 모델 행, 09 노트북: wape %, log_mae, r2_log, wape_event %),
-      weather_contribution (자료 × 모델 행, 10 노트북 1절: wape %, wape_without %, contribution_pp·contribution_event_pp %p),
-      holdout_scores (모델 행, 10 노트북 2절, HGAM 없음: wape_cv %, wape_holdout %, change_pp %p, log_mae_cv, log_mae_holdout, bias_holdout %),
+    출력: dict — model_scores (자료 × 모델 행, 05 노트북: wape %, log_mae, r2_log, wape_event %),
+      weather_contribution (자료 × 모델 행, 06 노트북 1절: wape %, wape_without %, contribution_pp·contribution_event_pp %p),
+      holdout_scores (모델 행, 06 노트북 2절, HGAM 없음: wape_cv %, wape_holdout %, change_pp %p, log_mae_cv, log_mae_holdout, bias_holdout %),
       meta (datasets, n_folds, wape_goal %, holdout_dataset, holdout_train_years, holdout_test_years, effect_model)
     알고리즘
     1. 세 결과 파일을 WEB_RESULT_FILES의 위치에서 읽음

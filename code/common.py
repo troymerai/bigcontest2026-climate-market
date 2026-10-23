@@ -3,9 +3,9 @@
 이 프로젝트의 파이썬 파일은 다섯 개입니다.
 - common.py     (이 파일) 설정(settings.md)을 읽고 검사하며, 파일을 읽고 저장하는 도구
 - preprocess.py 공식 데이터셋(dataset/raw)을 분석 입력(dataset/processed)으로 바꾸는 전처리 전부
-- analysis.py   분석 노트북(notebooks/01~15)이 부르는 분석 함수
-- modeling.py   팀 모델링(노트북 08·09·10): 업종별 HGAM(팀 모형)과 비교 모델 (팀의 R 코드를 옮긴 것)
-- support.py    지원 대상 선정과 대응(노트북 14)·예산 배분(노트북 15): 피해 규모의 구간·순피해·기대피해, 쿠폰·장기 대응, 경기 백테스트, 지역 → 행정동 → 상권 배정
+- analysis.py   분석 노트북(notebooks/01~11)이 부르는 분석 함수
+- modeling.py   팀 모델링(노트북 04·05·06): 업종별 HGAM(팀 모형)과 비교 모델 (팀의 R 코드를 옮긴 것)
+- support.py    지원 대상 선정과 대응(노트북 10)·예산 배분(노트북 11): 피해 규모의 구간·순피해·기대피해, 쿠폰·장기 대응, 경기 백테스트, 지역 → 행정동 → 상권 배정
 (따로 돌리는 스크립트 폴더: team_tables/ 팀 공유 표, allocation/ 시·구 매출을 행정동·상권으로 나누는 규칙을 경기에서 배우고 시험)
 
 원칙
@@ -71,8 +71,7 @@ SCHEMA = {
     "time_unit.analysis": _u(UNITS), "time_unit.slots": _u(), "time_unit.slot_hour_bins": _u(),
     "time_unit.slot_start_hour": _u(kind=MAP), "time_unit.daily_only_sources": _r(), "time_unit.to_day_aggregation": _r(),
     "region.card_sgg_map": _u(kind=MAP), "region.flow_block_prefix": _u(kind=MAP), "region.boundary_sgg_map": _u(kind=MAP),
-    "region.boundary_file": _u(), "region.dong_renames": _u(), "region.card2_local_sido": _u(kind=MAP),
-    "region.tour_local_sido": _r(MAP),
+    "region.boundary_file": _u(), "region.dong_renames": _u(),
     "calendar.holidays": _u(kind=MAP), "calendar.chuseok_break": _u(), "calendar.chuseok_core": _u(kind=MAP),
     "calendar.suppress_rain_event_on_chuseok_core": _u(), "calendar.offday": _u(["weekend_or_holiday"]),
     "calendar.month_end_from_day": _u(), "calendar.control_month_end": _u(), "calendar.holidays_prev_year": _r(),
@@ -96,7 +95,7 @@ SCHEMA = {
     "card.industry_map": _u(kind=MAP), "card.priority_groups": _r(), "card.caution_groups": _r(),
     "card.missing_cell_fill": _u(MODES), "card.missing_cell_flag": _u(["is_filled"]), "card.cell_key_card1": _u(),
     "card.cell_key_card2": _u(), "card.age.strip_space": _u(), "card.age.group_map": _u(kind=MAP), "card.age.teen": _u(["exclude_from_tests"]),
-    "card.age.sparse_zero_day_share": _u(), "card.outsider.definition": _r(), "card.outsider.unknown_residence": _u(),
+    "card.age.sparse_zero_day_share": _u(),
     "baseline.method": _u(["same_dow_same_slot_weeks"]), "baseline.n_week": _u(), "baseline.stat": _u(["median", "mean"]),
     "baseline.min_ref": _u(), "baseline.normal_excludes": _u([["any_event", "holiday"]]),
     "baseline.center_on_normal_median": _u([True, False]),
@@ -123,25 +122,15 @@ SCHEMA = {
     "meta.decided_by": _r(), "meta.open_items": _r(),
     "calendar.week_start": _u(["monday"]),
     "weather.episode.events.*.min_run_days": _u(optional=True),
-    "weather.episode.events.*.role": _u(["main", "secondary", "control", "hypothesis", "off"], optional=True),
+    "weather.episode.events.*.role": _u(["main", "secondary", "control", "off"], optional=True),
     "weather.derived.weak_rain_mm": _u(), "weather.derived.heavy_rain_mm": _r(), "weather.derived.sunshine_station": _u(kind=MAP),
-    "weather.derived.lead_lag_days": _r(), "weather.derived.spell_day_cap": _u(),
     "weather.derived.night_window_hours": _u(), "weather.derived.night_min_hours": _u(),
     "card.cell_keys": _u(kind=MAP), "card.outcome.main": _u(["amount"]), "card.outcome.secondary": _u([["count", "amount_per_count"]]),
     "card.sparse_cells": _u(["exclude_from_tests"]),
-    "model.se_single_series": _u(["hac"]), "model.hac_maxlags": _u(), "model.se_pooled": _u(["cluster_week"]),
-    "model.pooled_calendar_by": _u(["industry"]),
-    "model.heterogeneity_test": _u(kind=MAP), "model.coef_test": _u(kind=MAP), "model.group_effect_weight": _u(["sales_share"]), "model.random_seed": _u(),
-    "model.heat_week_fe_check": _u([True]), "model.heat_week_fe_het_p": _u(), "model.gam.smooth_var": _r(), "model.gam.spline_df": _u(), "model.gam.spline_degree": _u(),
-    "model.gam.penalty_select": _u(["gcv"]), "model.gam.penalty_optimizer": _u(["nm"]), "model.gam.heat_effect_reference": _u(["non_heat_jul_aug_median", "normal_tmax_day"]),
-    "model.gam.heat_effect_ci_draws": _u(),
+    "model.gam.heat_effect_reference": _u(["non_heat_jul_aug_median", "normal_tmax_day"]),
     "evaluation.cv_block": _u(["week"]), "evaluation.cv_scheme": _u(["leave_one_block_out"]),
     "evaluation.metric_main": _u(["mae_log_amount_event_days"]), "evaluation.metric_secondary": _u(["mae_log_amount_all_days"]),
     "evaluation.event_days": _u(), "evaluation.m0": _u(kind=MAP), "evaluation.cell_key": _u(["industry"]),
-    "hypotheses.registry": _r(), "hypotheses.multiple_testing": _u(kind=MAP), "hypotheses.min_active_days": _u(),
-    "hypotheses.require_same_sign": _u([True]), "hypotheses.require_cv_improvement": _u([True]), "hypotheses.subsets": _u(kind=MAP), "hypotheses.n11": _u(kind=MAP),
-    "hypotheses.continuous.weather": _u([["tmax_day", "rain_log"]]), "hypotheses.continuous.read_at": _u(kind=MAP),
-    "hypotheses.continuous.skipped": _u(kind=MAP),
     "subway.stations": _u(kind=MAP), "subway.lines": _u(kind=MAP),
     "warnings.target": _u(kind=MAP), "warnings.types": _u(),
     "market_area.main_snapshot": _u(), "market_area.allocation": _u(["dong_then_market_piece"]),
@@ -155,11 +144,10 @@ SCHEMA = {
     "gyeonggi.cities.main": _u(), "gyeonggi.cities.excluded_main": _r(MAP), "gyeonggi.cities.partial": _r(), "gyeonggi.cities.sgg_codes": _u(kind=MAP),
     "gyeonggi.codes.hour": _u(kind=MAP), "gyeonggi.codes.hour_length": _r(MAP), "gyeonggi.codes.age": _r(MAP), "gyeonggi.codes.day": _r(MAP),
     "gyeonggi.codes.sex": _r(MAP), "gyeonggi.codes.age_groups": _u(kind=MAP), "gyeonggi.codes.age_excluded": _u(),
-    "gyeonggi.step5.day_terms": _u(kind=MAP), "gyeonggi.industry.map_to_ksic": _r(), "gyeonggi.industry.exclude": _u(kind=MAP),
+    "gyeonggi.industry.map_to_ksic": _r(), "gyeonggi.industry.exclude": _u(kind=MAP),
     "gyeonggi.stations": _u(kind=MAP), "gyeonggi.calendar.holidays": _u(kind=MAP), "gyeonggi.calendar.chuseok_break": _u(kind=MAP),
-    "gyeonggi.calendar.chuseok_core": _u(kind=MAP), "gyeonggi.slots": _u(kind=MAP), "gyeonggi.cases": _u(kind=MAP),
-    "gyeonggi.subsets": _u(kind=MAP), "gyeonggi.slots_n4": _u(kind=MAP), "gyeonggi.warnings_until": _u(),
-    # 웹페이지 (13 노트북)
+    "gyeonggi.calendar.chuseok_core": _u(kind=MAP), "gyeonggi.cases": _u(kind=MAP),
+    # 웹페이지 (09 노트북)
     "web.model_id": _u(), "web.performance_id": _u(), "web.preset_order": _u(), "web.record_presets": _u(kind=MAP),
     "web.direct.temp_grid": _u(kind=MAP), "web.direct.base_temp": _u(["model_heat_reference"]), "web.direct.unit": _u(["common_industry"]),
     "web.direct.weights": _u(["preset"]), "web.direct.rain_grid_mmh": _u(), "web.direct.rain_to_terms": _u(kind=MAP),
@@ -168,7 +156,7 @@ SCHEMA = {
     "web.date_view.play_ms": _u(), "web.date_view.play_speeds": _u(kind=MAP), "web.date_view.play_spans": _u(),
     "web.dong.simplify_m": _u(), "web.response_cards": _u(), "web.dummy": _u(kind=MAP),
     "web.market_names": _u(kind=MAP), "web.stations.merge_same_name_m": _u(),
-    # 팀 모델링 (노트북 08·09·10, code/modeling.py)
+    # 팀 모델링 (노트북 04·05·06, code/modeling.py)
     "modeling.table": _u(), "modeling.excluded_industries": _u(), "modeling.datasets": _u(),
     "modeling.team_results_dir": _u(), "modeling.team_holdout_reference": _u(),
     "modeling.target": _u(["log1p_amount"]),
@@ -180,12 +168,12 @@ SCHEMA = {
     "modeling.xgboost.n_rounds": _u(), "modeling.xgboost.params": _u(kind=MAP),
     "modeling.lightgbm.n_rounds": _u(), "modeling.lightgbm.params": _u(kind=MAP),
     "modeling.n_threads": _u(), "modeling.wape_goal": _u(), "modeling.holdout_dataset": _u(),
-    "modeling.hgam": _u(kind=MAP),
-    # 시·구 매출을 행정동과 상권으로 나누기 (code/allocation/, 12·13·15 노트북)
+    "modeling.hgam": _u(kind=MAP), "modeling.read_at": _u(kind=MAP),
+    # 시·구 매출을 행정동과 상권으로 나누기 (code/allocation/, 08·09·11 노트북)
     "allocation.gyeonggi_validation": _u(kind=MAP), "allocation.learn": _u(kind=MAP), "allocation.candidates": _u(kind=MAP),
     "allocation.reference_method": _u(), "allocation.counterpart_regions": _u(kind=MAP),
     "allocation.gangnam_chuncheon": _u(kind=MAP),
-    # 지원 대상 선정과 대응 (노트북 14, code/support.py). 안쪽 키는 support.py가 이름으로 읽는다
+    # 지원 대상 선정과 대응 (노트북 10, code/support.py). 안쪽 키는 support.py가 이름으로 읽는다
     "support.effects": _u(kind=MAP), "support.net_damage": _u(kind=MAP), "support.climatology": _u(kind=MAP),
     "support.coupon": _u(kind=MAP), "support.closure": _u(kind=MAP),
     "support.priority": _u(kind=MAP), "support.backtest": _u(kind=MAP), "support.heat_scenario_b": _u(kind=MAP), "support.prevention": _u(kind=MAP), "support.budget": _u(kind=MAP),
@@ -495,7 +483,7 @@ def dump_applied(cfg: dict, path: Path):
     path.write_text(head + yaml.safe_dump(applied(cfg), allow_unicode=True, sort_keys=False, width=200), encoding="utf-8")
 
 
-MODEL_ROLES = ("main", "secondary", "control")   # 모형에 이상기상 항으로 들어가고 '평상시 날'을 정하는 역할 (hypothesis는 가설 검정에만)
+MODEL_ROLES = ("main", "secondary", "control")   # 모형에 이상기상 항으로 들어가고 '평상시 날'을 정하는 역할 (off는 판정만 함)
 
 
 def model_events(cfg: dict) -> dict:

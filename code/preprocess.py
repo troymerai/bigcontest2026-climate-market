@@ -1471,7 +1471,7 @@ def step_gg_weather(cfg: dict):
                                 "rain_max3h_day": h["rain"].rolling(3, min_periods=1).sum().groupby(h.index.normalize()).max().reindex(DAYS).values,
                                 "hum_mean_day": series(hm, G["stations"]["humidity_sunshine"][c], "date", ["hum_mean"], DAYS)["hum_mean"].values,
                                 "filled_hours": g["filled"].sum().reindex(DAYS).values,
-                                # 일조시간(시간): 습도와 같은 ASOS 일자료 (AWS에는 일조가 없음). 확인 검정 K12(대회 N9)에 씀
+                                # 일조시간(시간): 습도와 같은 ASOS 일자료 (AWS에는 일조가 없음). 분석에는 쓰지 않음
                                 "sunshine_day": series(dy, G["stations"]["humidity_sunshine"][c], "date", ["sunshine"], DAYS)["sunshine"].values}))
     wd = pd.concat(wd, ignore_index=True)
     hourly = pd.concat(hrs, ignore_index=True)[["region", "time", "temp", "rain", "filled"]]
