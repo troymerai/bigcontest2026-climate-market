@@ -3,8 +3,8 @@
     conda activate 26bigcontest
     python code/allocation/build_inputs.py      (flow16.py, card_dong.py, stage2_build.py 다음에. 약 1분)
 
-규칙은 settings.md allocation.learn (경기 8개 시, 2025년 7~12월, 점포 2025년 10월). 상원 팀원의 묶음(docs/allocation/상원_음식점_배분/)의
-inputs/와 같은 뜻의 표를 공통 업종 13개 모두에 대해 만든다.
+규칙은 settings.md allocation.learn (경기 8개 시, 2025년 7~12월, 점포 2025년 10월). 팀원이 음식점 매출로 만든
+시 → 행정동 배분 틀의 입력과 같은 뜻의 표를 공통 업종 13개 모두에 대해 만든다.
 
 결과 (dataset/results/allocation/경기_학습_입력/, git에 올리지 않는다)
   sales.parquet          시 × 행정동 × 업종(g) × 날의 카드 매출. 행정동은 그 시의 2025년 카드 자료에 나오는 행정동 전부 (매출이 없으면 행이 없다)

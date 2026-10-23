@@ -6,7 +6,7 @@
     python run_all.py --only 12 13 14    # 이 노트북들만 (전처리와 원자료 확인은 건너뜀)
     python run_all.py --no-check         # 원자료 sha256 확인을 건너뜀 (6GB를 읽는 데 1~2분)
 
-- 원자료(dataset/raw의 01~15)가 MANIFEST.csv의 sha256과 다르면 멈춘다. 팀 드라이브에서 받은 파일이 같은지 보는 것이다.
+- 원자료(dataset/raw의 01~15)가 MANIFEST.csv의 sha256과 다르면 멈춘다. 받은 원자료가 같은지 보는 것이다.
 - 팀 공유 표("지역 × 공통 업종 × 날", code/team_tables/make_team_tables.py)는 노트북 08·09·10·12·13·14·15가 읽는다.
   전체 실행에서는 전처리 뒤에 항상 다시 만들고, 일부만 돌릴 때는 그 노트북이 들어 있는데 표가 없을 때만 만든다.
 - 행정동 배분 규칙(code/allocation/의 스크립트 5개: 경기 유동인구, 경기 행정동 카드, 검증용 표, 학습 재료, 업종마다 배우기)은 노트북 12·13·14·15가 읽는다.
@@ -46,6 +46,14 @@ ALLOCATION_STEPS = [
 
 
 def log_row(step: str, sec: float, result: str):
+    """
+    실행 단계 하나의 걸린 시간을 실행 기록 csv에 덧붙임
+    입력: step 단계 이름(글자) / sec 걸린 시간(초) / result 결과 글자("ok" 또는 오류 문구)
+    출력: 없음 (dataset/results/run_log.csv에 한 행 덧붙임)
+    알고리즘
+    1. 폴더를 만들고, 파일이 새로 생기면 열 이름 행(실행 시각, 단계, 걸린 시간(초), 결과)을 먼저 씀
+    2. 지금 시각(초까지), 단계, 걸린 시간(소수 첫째 자리까지), 결과를 한 행으로 씀
+    """
     LOG.parent.mkdir(parents=True, exist_ok=True)
     new = not LOG.exists()
     with open(LOG, "a", newline="", encoding="utf-8-sig") as f:
@@ -56,6 +64,16 @@ def log_row(step: str, sec: float, result: str):
 
 
 def check_raw() -> bool:
+    """
+    원자료 파일이 MANIFEST.csv의 sha256과 같은지 확인함 (받은 원자료가 같은지)
+    입력: 없음 (dataset/raw/MANIFEST.csv와 원자료 파일을 읽음)
+    출력: 참/거짓 (bool, 모두 같으면 참). 문제 파일은 화면에 출력
+    알고리즘
+    1. MANIFEST.csv의 행마다 파일을 봄 (README_dataset.txt는 건너뜀)
+    2. 파일이 없으면 문제로 적음
+    3. 4MB씩 읽어 sha256을 구하고 MANIFEST 값과 다르면 문제로 적음
+    4. 문제를 모두 출력하고, 문제가 없으면 참
+    """
     rows = list(csv.DictReader(open(RAW / "MANIFEST.csv", encoding="utf-8-sig")))
     bad = []
     for r in rows:
@@ -77,14 +95,29 @@ def check_raw() -> bool:
 
 
 def team_table_path() -> Path:
-    """팀 공유 표의 위치 (settings.md의 modeling.table, 결과 폴더 기준)."""
+    """
+    팀 공유 표(지역 × 공통 업종 × 날) 파일의 위치를 냄
+    입력: 없음 (settings.md를 읽음)
+    출력: 경로 Path (결과 폴더 아래 settings.md modeling.table 값)
+    알고리즘
+    1. code 폴더를 import 경로에 넣고 common을 불러옴
+    2. 결과 폴더 뒤에 메인 설정의 modeling.table을 붙임
+    """
     sys.path.insert(0, str(ROOT / "code"))
     import common
     return common.paths()["results_dir"] / common.get(common.load(), "modeling.table")
 
 
 def make_team_table() -> bool:
-    """팀 공유 표를 만든다 (전처리 결과만 읽는다. 약 12초). 성공하면 True."""
+    """
+    팀 공유 표(지역 × 공통 업종 × 날)를 만드는 스크립트를 돌림 (전처리 결과만 읽음, 약 12초)
+    입력: 없음
+    출력: 참/거짓 (bool, 성공하면 참). 표는 스크립트가 파일로 저장
+    알고리즘
+    1. code/team_tables/make_team_tables.py를 저장소 폴더에서 같은 파이썬으로 돌림
+    2. 걸린 시간과 결과를 log_row로 적음
+    3. 종료 코드가 0이면 참
+    """
     t = time.time()
     print("팀 공유 표 (code/team_tables/make_team_tables.py)", flush=True)
     r = subprocess.run([sys.executable, str(TEAM_TABLE_SCRIPT)], cwd=ROOT)
@@ -93,7 +126,15 @@ def make_team_table() -> bool:
 
 
 def make_allocation_rules() -> bool:
-    """행정동 배분 규칙을 구한다 (code/allocation/의 스크립트를 순서대로). 오래 걸리는 앞 단계는 결과가 있으면 건너뛴다. 성공하면 True."""
+    """
+    행정동 배분 규칙을 구하는 code/allocation/ 스크립트를 순서대로 돌림
+    입력: 없음 (ALLOCATION_STEPS: 스크립트 이름, 건너뛸 기준 결과 파일)
+    출력: 참/거짓 (bool, 모두 성공하면 참). 결과는 스크립트가 dataset/results/allocation/ 아래에 저장
+    알고리즘
+    1. 단계마다 기준 결과 파일이 있으면 건너뜀 (오래 걸리는 앞 단계. 기준 파일이 None인 업종마다 배우기는 늘 돌림)
+    2. 스크립트를 저장소 폴더에서 화면 출력 없이 돌리고 걸린 시간과 결과를 log_row로 적음
+    3. 하나라도 실패하면 바로 거짓
+    """
     sys.path.insert(0, str(ROOT / "code"))
     import common
     result_dir = common.paths()["results_dir"] / "allocation"
@@ -111,6 +152,15 @@ def make_allocation_rules() -> bool:
 
 
 def run_notebook(path: Path) -> str:
+    """
+    노트북 하나를 실행하고 출력을 그 노트북 파일에 저장함
+    입력: path 노트북 파일 경로 Path
+    출력: 결과 글자 ("ok" 또는 "error: " + 오류 마지막 줄 300자까지). 노트북 파일은 덮어씀
+    알고리즘
+    1. 노트북을 읽고 python3 커널로 notebooks 폴더에서 실행함 (셀 하나 시간 제한 5400초)
+    2. 셀 오류가 나면 거기서 멈추고 오류 마지막 줄을 결과로 둠
+    3. 성공이든 오류든 실행한 상태의 노트북을 저장함
+    """
     import nbformat
     from nbclient import NotebookClient
     from nbclient.exceptions import CellExecutionError
@@ -126,6 +176,18 @@ def run_notebook(path: Path) -> str:
 
 
 def main():
+    """
+    전체 실행: 원자료 확인 → 전처리 → 팀 공유 표 → 행정동 배분 규칙 → 노트북을 번호 순서대로 실행
+    입력: 없음 (명령줄 인자 --from 시작 번호 / --only 번호 여러 개 / --no-check 원자료 확인 건너뜀)
+    출력: 없음 (노트북에 출력 저장, 실행 기록 csv에 덧붙임. 멈추면 종료 코드 1)
+    알고리즘
+    1. 인자를 읽고 notebooks의 "두 자리 번호_*.ipynb"를 이름 순으로 모음. --only면 그 번호만, --from이면 그 번호부터
+    2. 전체 실행이면 원자료 sha256 확인(--no-check면 건너뜀) 뒤 code/preprocess.py를 돌림. 실패하면 멈춤
+    3. 팀 공유 표를 읽는 노트북이 있으면 표를 만듦 (전체 실행이면 늘, 일부 실행이면 표 파일이 없을 때만)
+    4. 행정동 배분 규칙을 읽는 노트북(12~15)이 있으면 배분 규칙을 구함
+    5. 노트북을 차례로 실행하고 걸린 시간을 적음. 하나라도 오류면 멈춤
+    6. 전체 걸린 시간(분)을 출력
+    """
     sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(description="전처리와 노트북 01~15를 순서대로 실행")
     ap.add_argument("--from", dest="start", help="이 번호의 노트북부터 (예: 09)")

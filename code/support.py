@@ -2,13 +2,13 @@
 
 이상기상의 피해 규모를 구간과 함께 내고, 문헌(한국은행 BOK 이슈노트 ①~⑥)의 수치를 붙여
 "지역 × 업종"(1차)과 "상권"(2차)마다 단기 쿠폰 감쇄와 장기 대응을 한 줄씩 묶는다.
-범위: 기상현상이 매출에 주는 단기 영향만 다룬다. 물가(원가) 경로는 2026-10-15에 범위에서 뺐다.
+범위: 기상현상이 매출에 주는 단기 영향만 다룬다. 물가(원가) 경로는 범위에서 뺐다.
 
 - 피해율: 12 노트북과 같은 업종별 HGAM(08 노트북이 저장한 것)을 쓰고, 95% 구간은 08 노트북의 주 단위 블록 부트스트랩 추출값에서 낸다.
 - 피해액: 이상기상일의 실제 매출 × (exp(기준 날씨 예측 − 실제 날씨 예측) − 1). 12 노트북 8절의 반사실과 같은 규칙이다.
 - 순피해: HGAM에 전날·다음 날 log(1 + 강수량)의 업종 공통 곡선을 더해 경기(2022~2024년)로 맞춰, 강수일 손실 가운데 앞뒤 날에 되돌아오는 몫을 잰다.
 - 기대피해: 장기 관측(서울 ASOS 108, 춘천 ASOS 101)으로 하반기 강수일의 평년 빈도와 강수량 분포를 구해 HGAM의 강수 곡선에 넣는다.
-- 쿠폰·장기 대응: 문헌 수치는 settings.md support 절에 있고, 원문 쪽수는 docs/support/문헌_근거_대조표.md에 있다.
+- 쿠폰·장기 대응: 문헌 수치는 settings.md support 절에 있다.
 - 경기 백테스트: 2022~2024년 자료로 고른 순위가 2025년 실제 감소와 맞는지 본다(업종 순위, 행정동 순위).
 
 근거 표시: [우리 자료] 공식 데이터셋으로 계산, [문헌 인용] 문헌 값 그대로, [문헌 적용] 문헌 값을 우리 지역·업종에 옮겨 계산, [추론] 정성 판단.
@@ -32,8 +32,16 @@ TYPE_KR = {1: "1유형: 피해 큼 · 회복력 낮음", 2: "2유형: 피해 큼
 # 1. 피해율의 95% 구간: 주 단위 블록 부트스트랩
 # ==============================================================================================================
 def fit_hgam(cfg: dict, rows: pd.DataFrame, extra_weather: tuple = (), lag_k: int | None = None) -> dict:
-    """업종별 HGAM(modeling.hgam)을 rows로 맞춘다. extra_weather는 업종 공통 곡선으로 더 넣는 열
-    (기저 크기 lag_k. 주지 않으면 support.net_damage.lag_k)."""
+    """
+    업종별 HGAM을 rows로 새로 맞춤 (앞뒤 날 날씨 같은 업종 공통 곡선을 더할 수 있음)
+    입력: cfg 설정(settings.md) / rows 팀 공유 표 행 (지역 × 업종 × 날) / extra_weather 업종 공통 곡선으로 더 넣는 열 이름들 (예: rain_log_prev)
+        / lag_k 그 곡선의 기저 크기 (없으면 support.net_damage.lag_k)
+    출력: dict {"model": 맞춘 HGAMByIndustry, "scaler": 빈 표준화 표 (HGAM은 원래 단위)}
+    알고리즘
+    1. lag_k가 없으면 support.net_damage.lag_k를 씀
+    2. modeling.hgam 설정과 extra_weather 열마다 (열, lag_k) 곡선으로 HGAMByIndustry를 만들고 rows로 업종마다 맞춤
+    3. 빈 scaler와 함께 dict로 돌려줌
+    """
     if lag_k is None:
         lag_k = get(cfg, "support.net_damage.lag_k")
     model = modeling.HGAMByIndustry(get(cfg, "modeling.hgam"), extra_smooths=tuple((name, lag_k) for name in extra_weather)).fit(rows)
@@ -41,11 +49,28 @@ def fit_hgam(cfg: dict, rows: pd.DataFrame, extra_weather: tuple = (), lag_k: in
 
 
 def predict(fitted: dict, rows: pd.DataFrame) -> np.ndarray:
+    """
+    맞춘 모형으로 행마다 log 매출을 예측함
+    입력: fitted 맞춘 모형 dict (model, scaler) / rows 팀 공유 표 행 (지역 × 업종 × 날)
+    출력: 배열 (행 수,) — 예측 log(1 + 매출)
+    알고리즘
+    1. scaler를 적용한 행을 model.predict에 넣음
+    """
     return fitted["model"].predict(modeling.apply_scaler(rows, fitted["scaler"]))
 
 
 def _weather_variants(rows: pd.DataFrame, t_ref: dict) -> dict:
-    """날씨만 바꾼 행: 실제, 기준 기온, 강수 0mm, log(1 + 강수량) = 1과 0, 기온 +1℃."""
+    """
+    날씨만 바꾼 행 6벌을 만듦 (효과와 날씨 기울기 계산용)
+    입력: rows 팀 공유 표 행 (지역 × 업종 × 날) / t_ref 지역별 기준 기온(℃)
+    출력: dict {이름: rows와 같은 모양의 표}, 이름 = actual·at_ref·no_rain·one_log·zero_log·plus_one
+    알고리즘
+    1. actual: 그대로
+    2. at_ref: 일최고기온을 그 지역 기준 기온으로
+    3. no_rain: 일강수량 0mm (rain_log도 0)
+    4. one_log·zero_log: log(1 + 강수량)을 1과 0으로
+    5. plus_one: 일최고기온 +1℃
+    """
     return {"actual": rows,
             "at_ref": rows.assign(tmax_day=rows["region"].map(t_ref).astype(float)),
             "no_rain": modeling.set_weather(rows, "rain_sum_day", 0.0),
@@ -55,6 +80,15 @@ def _weather_variants(rows: pd.DataFrame, t_ref: dict) -> dict:
 
 
 def _change_frame(rows: pd.DataFrame, parts: dict) -> pd.DataFrame:
+    """
+    날씨를 바꾼 예측끼리의 차이를 행마다 열로 붙인 표를 만듦
+    입력: rows 팀 공유 표 행 (지역 × 업종 × 날) / parts {이름: 행마다 예측 또는 날씨 몫 배열 (행 수,), log}, 이름은 _weather_variants와 같음
+    출력: 표 (rows와 같은 행) — 식별·매출·날씨 열 + heat_change·rain_change·rain_coef·temp_coef (log 매출 차이)
+    알고리즘
+    1. region·industry·ksic_group·cell·date·amount, 이상기상 표시, 일강수량·일최고기온 열만 복사
+    2. heat_change = actual − at_ref, rain_change = actual − no_rain
+    3. rain_coef = one_log − zero_log, temp_coef = plus_one − actual
+    """
     out = rows[["region", "industry", "ksic_group", "cell", "date", "amount", "heat", "rain", "rain_strong", "rain_sum_day", "tmax_day"]].copy()
     out["heat_change"] = parts["actual"] - parts["at_ref"]
     out["rain_change"] = parts["actual"] - parts["no_rain"]
@@ -64,22 +98,45 @@ def _change_frame(rows: pd.DataFrame, parts: dict) -> pd.DataFrame:
 
 
 def weather_changes(fitted: dict, rows: pd.DataFrame, t_ref: dict) -> pd.DataFrame:
-    """행마다 이상기상이 매출에 준 log 변화: heat = 예측(실제 기온) − 예측(기준 기온), rain = 예측(실제 강수량) − 예측(0mm).
-    또 log(1 + 강수량)을 0에서 1로 올린 효과(rain_coef)와 기온을 1℃ 올린 효과(temp_coef)를 행마다 낸다 (HGAM은 곡선이라 날마다 다르다)."""
+    """
+    행마다 이상기상이 매출에 준 log 변화와 날씨 기울기를 냄 (점추정)
+    입력: fitted 맞춘 모형 dict / rows 팀 공유 표 행 (지역 × 업종 × 날) / t_ref 지역별 기준 기온(℃)
+    출력: 표 (rows와 같은 행) — heat_change(실제 − 기준 기온 예측), rain_change(실제 − 0mm 예측), rain_coef(log(1 + 강수량) 0 → 1),
+        temp_coef(기온 +1℃), 모두 log 매출 차이
+    알고리즘
+    1. _weather_variants로 날씨만 바꾼 행 6벌을 만듦
+    2. 벌마다 predict로 log 매출을 예측함
+    3. _change_frame으로 차이를 열로 붙임 (HGAM은 곡선이라 같은 칸도 날마다 값이 다름)
+    """
     return _change_frame(rows, {name: predict(fitted, changed) for name, changed in _weather_variants(rows, t_ref).items()})
 
 
 def weather_change_draws(fitted: dict, rows: pd.DataFrame, t_ref: dict) -> dict:
-    """부트스트랩 추출값마다의 날씨 몫 {이름: [행, 추출]} (같은 행에서 날씨만 바꾼 두 예측의 차이는 날씨 몫의 차이와 같다)."""
+    """
+    부트스트랩 추출값마다 날씨만 바꾼 행의 날씨 몫을 냄
+    입력: fitted 맞춘 모형 dict (model에 부트스트랩 계수 있음) / rows 팀 공유 표 행 (지역 × 업종 × 날) / t_ref 지역별 기준 기온(℃)
+    출력: dict {이름: 배열 (행 수, 추출 수)} — 날씨 몫(log), 이름은 _weather_variants와 같음
+    알고리즘
+    1. _weather_variants로 날씨만 바꾼 행 6벌을 만듦
+    2. 벌마다 model.weather_part(all_draws=True)로 모든 추출의 날씨 몫을 냄 (같은 행에서 날씨만 바꾼 예측 차이 = 날씨 몫 차이)
+    """
     model = fitted["model"]
     return {name: model.weather_part(changed, all_draws=True) for name, changed in _weather_variants(rows, t_ref).items()}
 
 
 def cell_effects(changes: pd.DataFrame) -> pd.DataFrame:
-    """지역 × 분석 업종의 효과와 피해액 (한 번의 적합에서).
-    - log_heat / log_rain / log_rain_strong: 12 노트북 team_term_effects와 같은 정의 (이상기상일들의 log 변화 평균)
-    - loss_heat / loss_rain / loss_rain_strong_day: 이상기상일 하루 피해액(원) = 실제 매출 × (exp(−log 변화) − 1)의 평균. 양수 = 손실
-    - rain_coef, temp_coef: log(1 + 강수량)을 0에서 1로, 기온을 1℃ 올린 효과의 칸 안 날들 평균 (HGAM은 곡선이라 날마다 다르다)"""
+    """
+    지역 × 업종마다 이상기상일 효과(log)와 하루 피해액(원)을 냄 (점추정 하나 또는 추출 하나)
+    입력: changes 행마다 log 변화 표 (지역 × 업종 × 날, weather_changes·_change_frame 결과)
+    출력: 표 (지역 × 업종, 강남·춘천이면 26행) — n_heat·n_rain·n_strong(날 수), log_heat·log_rain·log_rain_strong(log 매출 차이),
+        loss_heat·loss_rain·loss_strong_day(하루 피해액, 원, 양수 = 손실), sales_day(하루 평균 매출, 원), rain_coef·temp_coef(칸 안 날들 평균, log)
+    알고리즘
+    1. 행마다 피해액 = 실제 매출 × (exp(−log 변화) − 1)을 폭염·강수 따로 계산
+    2. 지역 × 업종마다 폭염일, 강수일, 강한 비가 온 강수일을 고름
+    3. log_heat·log_rain = 그 날들의 log 변화 평균 (12 노트북 팀 효과와 같은 정의), log_rain_strong = 강한 비 날 평균 − 강수일 평균
+    4. loss_heat·loss_rain·loss_strong_day = 그 날들의 하루 피해액 평균, 그 날이 없으면 빈 값
+    5. 칸의 하루 평균 매출과 rain_coef·temp_coef의 날 평균을 붙임
+    """
     c = changes.copy()
     c["loss_heat"] = c["amount"] * (np.exp(-c["heat_change"]) - 1)
     c["loss_rain"] = c["amount"] * (np.exp(-c["rain_change"]) - 1)
@@ -104,8 +161,17 @@ def cell_effects(changes: pd.DataFrame) -> pd.DataFrame:
 
 
 def bootstrap_cell_effects(cfg: dict, fitted: dict, t_ref: dict) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """HGAM 효과와 그 부트스트랩 추출값. 추출값은 08 노트북이 저장한 주 단위 블록 부트스트랩 계수(modeling.hgam.bootstrap)이고,
-    효과는 강남·춘천의 원래 날들에서 읽는다(계수의 불확실성). 반환: (점추정 표, 추출값 표[draw 열])."""
+    """
+    강남·춘천 칸 효과의 점추정과 부트스트랩 추출값마다의 효과를 냄
+    입력: cfg 설정(settings.md, 여기서는 안 씀) / fitted 맞춘 모형 dict (train = 강남·춘천 날 × 업종 × 지역 행, 184일 × 13업종 × 2지역)
+        / t_ref 지역별 기준 기온(℃)
+    출력: 튜플 (point 표: 지역 × 업종 26행, cell_effects 열 / draws 표: 추출 × 지역 × 업종, 같은 열 + draw)
+    알고리즘
+    1. train 행으로 weather_changes → cell_effects 해서 점추정을 냄
+    2. weather_change_draws로 모든 추출의 날씨 몫을 한 번에 냄 (08 노트북이 저장한 주 단위 블록 부트스트랩 계수, modeling.hgam.bootstrap)
+    3. 추출마다 그 열로 _change_frame → cell_effects 하고 draw 번호를 붙임
+    4. 추출 표를 이어 붙임 (날은 강남·춘천의 원래 날 그대로, 계수의 불확실성만 반영)
+    """
     train = fitted["train"]
     point = cell_effects(weather_changes(fitted, train, t_ref))
     parts = weather_change_draws(fitted, train, t_ref)
@@ -116,17 +182,41 @@ def bootstrap_cell_effects(cfg: dict, fitted: dict, t_ref: dict) -> tuple[pd.Dat
 
 
 def interval(draws: pd.DataFrame, keys: list[str], value: str, ci: list[float]) -> pd.DataFrame:
+    """
+    추출값 표에서 묶음마다 값의 분위 구간을 냄
+    입력: draws 추출값 표 (추출 × keys) / keys 묶을 열 이름 / value 구간을 낼 열 / ci 하한·상한 백분위 (예: [2.5, 97.5])
+    출력: 표 (keys 조합마다 1행) — keys + <value>_lo, <value>_hi (value와 같은 단위)
+    알고리즘
+    1. keys로 묶어 value의 ci 백분위 두 개를 냄
+    2. 열 이름을 <value>_lo·<value>_hi로 바꿈
+    """
     q = draws.groupby(keys)[value].quantile([ci[0] / 100, ci[1] / 100]).unstack()
     q.columns = [f"{value}_lo", f"{value}_hi"]
     return q.reset_index()
 
 
 def effect_table(point: pd.DataFrame, draws: pd.DataFrame, ci: list[float]) -> pd.DataFrame:
-    """지역 × 업종 × 이상기상의 효과(%)와 95% 구간. rain_with_strong = 강수일 + 강한 비 추가."""
+    """
+    지역 × 업종 × 이상기상 항마다 효과(%)와 구간을 냄
+    입력: point 점추정 표 (지역 × 업종 26행, cell_effects 열) / draws 추출값 표 (추출 × 지역 × 업종) / ci 하한·상한 백분위
+    출력: 표 (지역 × 업종 × 항 4개 = heat·rain·rain_strong·rain_with_strong) — effect_pct(%), lo·hi(%), ci_excludes_zero(구간이 0을 품지 않는지)
+    알고리즘
+    1. 항마다 log 효과를 고름 (rain_with_strong = 강수일 + 강한 비 추가 = log_rain + log_rain_strong)
+    2. 점추정과 추출값을 각각 (exp(log) − 1) × 100 %로 바꿈
+    3. 추출값의 ci 분위로 lo·hi를 내 점추정에 붙임
+    4. 네 항을 이어 붙이고, lo > 0 또는 hi < 0이면 ci_excludes_zero = True
+    """
     keys = ["region", "industry", "ksic_group"]
     rows = []
     for term in ["heat", "rain", "rain_strong", "rain_with_strong"]:
         def log_of(t):
+            """
+            지금 항(term)의 log 효과 열을 고름
+            입력: t 효과 표 (지역 × 업종 점추정, 또는 추출 × 지역 × 업종)
+            출력: 열 (t와 같은 행) — log 매출 차이
+            알고리즘
+            1. term이 rain_with_strong이면 log_rain + log_rain_strong, 아니면 log_<term> 열
+            """
             return t["log_rain"] + t["log_rain_strong"] if term == "rain_with_strong" else t[f"log_{term}"]
         pt = point[keys].assign(term=term, effect_pct=np.expm1(log_of(point)) * 100)
         dr = draws[keys + ["draw"]].assign(v=np.expm1(log_of(draws)) * 100)
@@ -138,8 +228,23 @@ def effect_table(point: pd.DataFrame, draws: pd.DataFrame, ci: list[float]) -> p
 
 
 def region_effects(point: pd.DataFrame, draws: pd.DataFrame, ci: list[float]) -> pd.DataFrame:
-    """지역 전체 효과(%): 칸 효과를 칸의 184일 매출로 가중 평균 (12 노트북 5-2절과 같은 가중)."""
+    """
+    지역 전체의 폭염일·강수일 효과(%)와 구간을 냄
+    입력: point 점추정 표 (지역 × 업종 26행) / draws 추출값 표 (추출 × 지역 × 업종) / ci 하한·상한 백분위
+    출력: 표 (지역 × 항 2개 = heat·rain) — effect_pct(%), lo·hi(%)
+    알고리즘
+    1. 지역마다 칸 효과를 %로 바꿔 칸의 하루 평균 매출(184일 매출에 비례)로 가중 평균 → 점추정 (12 노트북 5-2절과 같은 가중)
+    2. 지역 × 추출마다 같은 가중 평균
+    3. 지역마다 추출값의 ci 분위로 lo·hi를 냄
+    """
     def agg(t):
+        """
+        한 지역(또는 지역 × 추출)의 칸 효과를 매출로 가중 평균함
+        입력: t 칸 효과 표 (한 지역의 업종 행, sales_day 원·log_heat·log_rain log)
+        출력: Series {heat, rain} — 지역 효과(%)
+        알고리즘
+        1. 항마다 (exp(log) − 1) × 100을 sales_day로 가중 평균
+        """
         w = t["sales_day"]
         return pd.Series({term: np.average(np.expm1(t[f"log_{term}"]) * 100, weights=w) for term in ["heat", "rain"]})
     pt = point.groupby("region").apply(agg, include_groups=False)
@@ -156,7 +261,15 @@ def region_effects(point: pd.DataFrame, draws: pd.DataFrame, ci: list[float]) ->
 # 2. 순피해: 강수일 전후 날의 되돌아옴 (경기 2022~2024년)
 # ==============================================================================================================
 def add_neighbor_rain(table: pd.DataFrame) -> pd.DataFrame:
-    """전날·다음 날 일강수량(rain_prev, rain_next)과 그 log(1 + mm) 열을 붙인다. 표에 없는 날(기간의 첫날·끝날)은 빈 값."""
+    """
+    행마다 전날·다음 날 일강수량과 그 log(1 + mm)을 붙임
+    입력: table 팀 공유 표 행 (지역 × 업종 × 날, rain_sum_day mm)
+    출력: 표 (table과 같은 행) — rain_prev·rain_next(mm), rain_log_prev·rain_log_next(log(1 + mm)), 표에 없는 날은 빈 값
+    알고리즘
+    1. 지역 × 날마다 일강수량 하나를 뽑음
+    2. 날을 −1일·+1일 옮긴 키로 찾아 rain_prev·rain_next를 붙임 (기간의 첫날·끝날은 빈 값)
+    3. table에 합치고 log(1 + mm) 열 두 개를 더함
+    """
     d = table[["region", "date", "rain_sum_day"]].drop_duplicates(["region", "date"])
     look = d.set_index(["region", "date"])["rain_sum_day"]
     for name, shift in (("rain_prev", -1), ("rain_next", 1)):
@@ -169,7 +282,15 @@ def add_neighbor_rain(table: pd.DataFrame) -> pd.DataFrame:
 
 
 def add_neighbor_temperature(table: pd.DataFrame) -> pd.DataFrame:
-    """전날·다음 날 일최고기온(tmax_prev, tmax_next)을 붙인다. 표에 없는 날(기간의 첫날·끝날)은 빈 값."""
+    """
+    행마다 전날·다음 날 일최고기온을 붙임
+    입력: table 팀 공유 표 행 (지역 × 업종 × 날, tmax_day ℃)
+    출력: 표 (table과 같은 행) — tmax_prev·tmax_next(℃), 표에 없는 날은 빈 값
+    알고리즘
+    1. 지역 × 날마다 일최고기온 하나를 뽑음
+    2. 날을 −1일·+1일 옮긴 키로 찾아 tmax_prev·tmax_next를 붙임 (기간의 첫날·끝날은 빈 값)
+    3. table에 합침
+    """
     d = table[["region", "date", "tmax_day"]].drop_duplicates(["region", "date"])
     look = d.set_index(["region", "date"])["tmax_day"]
     for name, shift in (("tmax_prev", -1), ("tmax_next", 1)):
@@ -179,18 +300,37 @@ def add_neighbor_temperature(table: pd.DataFrame) -> pd.DataFrame:
 
 
 def reference_temperature(table: pd.DataFrame, dataset: str) -> dict:
-    """지역마다 기준 기온: 7~8월 폭염이 아닌 날 일최고기온의 중앙값 (강남·춘천 폭염일 효과의 기준 기온과 같은 규칙, model.gam.heat_effect_reference)."""
+    """
+    지역마다 폭염 효과의 기준 기온을 냄
+    입력: table 팀 공유 표 (지역 × 업종 × 날) / dataset 자료 이름 ("강남·춘천" 또는 "경기")
+    출력: dict {지역: 기준 기온(℃)}
+    알고리즘
+    1. dataset 행에서 지역 × 날 하나씩 남김
+    2. 7~8월이면서 폭염일이 아닌 날만 고름
+    3. 지역마다 일최고기온 중앙값 (강남·춘천 폭염일 효과의 기준 기온과 같은 규칙, model.gam.heat_effect_reference)
+    """
     days = table[table["data"].eq(dataset)].drop_duplicates(["region", "date"])
     summer_non_heat = days[days["month"].isin([7, 8]) & days["heat"].eq(0)]
     return summer_non_heat.groupby("region")["tmax_day"].median().to_dict()
 
 
 def neighbor_day_shares(cfg: dict, table: pd.DataFrame, dataset: str, years: list[int] | None, event: str = "rain") -> pd.DataFrame:
-    """이상기상일의 당일 손실(원)과, 그 앞뒤 날에 그 날씨 때문에 생긴 변화(원)를 칸마다 더한다. event = "rain"(강수일) 또는 "heat"(폭염일).
-    - 강수일: HGAM + 전날·다음 날 log(1 + 강수량)의 업종 공통 곡선. 당일 손실 = 예측(실제) − 예측(그날 0mm), 앞뒤 날이 강수일(rain_day_mm 이상)인 날만 센다.
-    - 폭염일: HGAM + 전날·다음 날 일최고기온의 업종 공통 곡선(기저 크기 heat_lag_k). 당일 손실 = 예측(실제) − 예측(그날 기준 기온),
-      앞뒤 날이 폭염일(weather.episode.events.heat 기준)인 날만 센다. 기준 기온은 reference_temperature (강수일의 0mm 자리).
-    반환: region, industry, ksic_group, loss_same(당일 손실), gain_next(다음 날 늘어난 매출), gain_prev(전날 늘어난 매출; 음수면 전날도 줄어듦)."""
+    """
+    칸마다 이상기상일 당일 손실과 그 앞뒤 날의 되돌아옴(원)을 합침
+    입력: cfg 설정(settings.md) / table 팀 공유 표 (지역 × 업종 × 날) / dataset 자료 이름 (보통 "경기") / years 쓸 연도 목록 (None이면 모두)
+        / event "rain"(강수일) 또는 "heat"(폭염일)
+    출력: 표 (지역 × 업종, 경기면 8개 시 × 13업종) — loss_same(당일 손실 합, 원), gain_next(다음 날 늘어난 매출 합, 원),
+        gain_prev(전날 늘어난 매출 합, 원, 음수면 전날도 줄어듦)
+    알고리즘
+    1. dataset 행에 전날·다음 날 날씨 열을 붙임 (강수: log(1 + 강수량), 폭염: 일최고기온)
+    2. 앞뒤 날 값이 모두 있는 행과 years 행만 남김
+    3. 앞뒤 날 두 열을 업종 공통 곡선으로 더한 HGAM을 맞춤 (기저 크기: 강수 lag_k, 폭염 heat_lag_k)
+    4. 당일 변화 = 예측(실제) − 예측(그날 0mm 또는 기준 기온), 다음 날 변화 = 예측(실제) − 예측(전날 값을 0 또는 기준 기온), 전날 변화는 다음 날 값으로 같게
+    5. 기준 기온은 reference_temperature (강수일의 0mm 자리)
+    6. 당일 손실은 이상기상일에만, 다음 날 변화는 전날이 이상기상일인 날만, 전날 변화는 다음 날이 이상기상일인 날만 셈
+       (강수: rain_day_mm 이상, 폭염: weather.episode.events.heat 이상)
+    7. 손실 = 매출 × (exp(−변화) − 1), 되돌아옴 = 매출 × (1 − exp(−변화))로 원 단위로 바꿔 지역 × 업종마다 합함
+    """
     rows = table[table["data"].eq(dataset)]
     if event == "rain":
         rows = add_neighbor_rain(rows)
@@ -234,10 +374,16 @@ def neighbor_day_shares(cfg: dict, table: pd.DataFrame, dataset: str, years: lis
 
 
 def net_ratio_for_cards(cfg: dict, ratios: pd.DataFrame) -> pd.DataFrame:
-    """카드에 쓰는 업종별 순피해 비율 (support.net_damage.clip_ratio로 자르고, 당일 손실 합이 0 이하인 업종은 전체 비율).
-    전체의 당일 손실 합도 0 이하면(그 날씨에 경기 매출이 대체로 늘어남, 예: 폭염일) 되돌아옴을 잴 수 없어 전체 비율이 뜻이 없다.
-    이때 당일 손실이 없는 업종은 clip_ratio의 위 끝(1 = 되돌아옴을 빼지 않고 당일 피해 그대로)을 쓴다 (2026-10-23).
-    반환: ksic_group, net_ratio_used, rule. attrs["pooled"] = 전체 비율 (잴 수 없으면 NaN)."""
+    """
+    카드와 금액에 쓰는 업종별 순피해 비율을 정함
+    입력: cfg 설정(settings.md) / ratios 업종별 순피해 표 (13업종, net_ratio_by_industry 결과: loss_same·gain_next·gain_prev 원, net_ratio)
+    출력: 표 (업종 13행) — ksic_group, industry, net_ratio, net_ratio_used(쓰는 비율 0~1), rule(고른 규칙 글); attrs["pooled"] = 전체 비율 (잴 수 없으면 NaN)
+    알고리즘
+    1. 전체 비율 = (당일 손실 합 − 다음 날 합 − 전날 합) ÷ 당일 손실 합, 당일 손실 합이 0 이하면 잴 수 없어 NaN
+    2. 업종의 당일 손실이 0 이하면 대체값: 전체 비율, 전체도 잴 수 없으면(예: 폭염일에 경기 매출이 대체로 늘어남) clip_ratio 위 끝(1 = 당일 피해 그대로)
+    3. 나머지 업종은 net_ratio를 support.net_damage.clip_ratio 범위로 자름
+    4. rule에 대체값·위로 자름·아래로 자름·업종 값 가운데 무엇인지 적음
+    """
     lo, hi = get(cfg, "support.net_damage.clip_ratio")
     tot = ratios[["loss_same", "gain_next", "gain_prev"]].sum()
     pooled_measurable = tot["loss_same"] > 0
@@ -254,8 +400,16 @@ def net_ratio_for_cards(cfg: dict, ratios: pd.DataFrame) -> pd.DataFrame:
 
 
 def net_ratio_by_industry(cells: pd.DataFrame) -> pd.DataFrame:
-    """업종마다 순피해 비율 = (당일 손실 − 다음 날 되돌아옴 − 전날 변화) ÷ 당일 손실. 지역(시)을 합쳐 계산하고,
-    시마다의 값의 범위와 1보다 작은(되돌아옴이 있는) 시의 수를 함께 낸다."""
+    """
+    업종마다 순피해 비율과 시별 범위를 냄
+    입력: cells 칸별 앞뒤 날 표 (시 × 업종, neighbor_day_shares 결과, 원)
+    출력: 표 (업종 13행) — loss_same·gain_next·gain_prev·net(원 합), next_share·prev_share(당일 손실 대비), net_ratio, city_min·city_max(시별 비율 범위),
+        n_cities(시 수), n_cities_below_1(비율이 1보다 작은 = 되돌아옴이 있는 시 수)
+    알고리즘
+    1. 칸마다 순피해 = 당일 손실 − 다음 날 되돌아옴 − 전날 변화, 시별 비율 = 순피해 ÷ 당일 손실
+    2. 업종마다 시를 합친 금액으로 next_share·prev_share·net_ratio를 냄
+    3. 시별 비율의 최솟값·최댓값, 시 수, 1보다 작은 시 수를 붙임
+    """
     c = cells.assign(net=cells["loss_same"] - cells["gain_next"] - cells["gain_prev"])
     c["ratio_city"] = c["net"] / c["loss_same"]
     g = c.groupby(["industry", "ksic_group"])
@@ -274,8 +428,18 @@ def net_ratio_by_industry(cells: pd.DataFrame) -> pd.DataFrame:
 # 3. 기대피해: 장기 관측의 하반기 이상기상 빈도
 # ==============================================================================================================
 def station_days(cfg: dict) -> pd.DataFrame:
-    """관측소의 날마다 일강수량(0~23시 시간 강수의 합), 1시간 최대 강수, 일최고기온과 이상기상 표시.
-    정의는 weather.episode.events와 같다 (강수일 10mm, 강한 비 1시간 15mm, 폭염 33℃). 반환: region, date, year, ..."""
+    """
+    장기 관측소의 하반기 날마다 강수·기온과 이상기상 표시를 만듦
+    입력: cfg 설정(settings.md: support.climatology 관측소·달, weather.episode.events 기준)
+    출력: 표 (지역 × 날, 관측 기간 전체의 하반기 달) — region, stn_id, date, year, rain_sum_day(mm), rain_max1h_day(mm), n_hours, n_rain_obs,
+        tmax_day(℃), heat·rain·rain_strong(참/거짓)
+    알고리즘
+    1. 시간 관측(wx_hourly)에서 support.climatology.stations 관측소 행만 남김
+    2. 날마다 0~23시 강수 합(일강수량), 1시간 최대 강수, 시간 수, 강수 관측 수를 냄
+    3. 일 관측(wx_daily)의 일최고기온을 붙이고 지역·연도를 달고 support.climatology.months 달만 남김
+    4. weather.episode.events 기준(모두 이상, 강수일 10mm, 강한 비 1시간 15mm, 폭염 33℃)으로 폭염·강수일·강한 비를 표시
+    5. 강한 비는 강수일 안에서만 참 (모형의 추가 항과 같음)
+    """
     p = get(cfg, "support.climatology")
     ev = get(cfg, "weather.episode.events")
     stations = {int(v): k for k, v in p["stations"].items()}
@@ -299,15 +463,31 @@ def station_days(cfg: dict) -> pd.DataFrame:
 
 
 def event_counts(days: pd.DataFrame, years: list[int]) -> pd.DataFrame:
-    """연도 범위의 하반기 이상기상일 수 평균 (지역마다)."""
+    """
+    연도 범위의 하반기 연평균 이상기상일 수를 냄
+    입력: days 관측소 날 표 (지역 × 날, station_days 결과) / years [첫해, 끝해]
+    출력: 표 (지역 행) — heat·rain·rain_strong 연평균 일수
+    알고리즘
+    1. years 범위의 날만 남김
+    2. 지역 × 연도마다 폭염일·강수일·강한 비 날 수를 셈
+    3. 지역마다 연도 평균을 냄
+    """
     q = days[days["year"].between(years[0], years[1])]
     per_year = q.groupby(["region", "year"])[["heat", "rain", "rain_strong"]].sum()
     return per_year.groupby("region").mean()
 
 
 def rain_curves(fitted: dict, cells: pd.DataFrame, max_mm: float, n_points: int = 400) -> dict:
-    """칸(지역 × 업종)마다 HGAM의 강수 곡선: log(1 + 강수량) 격자에서 예측(그 강수량) − 예측(0mm). 점추정과 부트스트랩 추출값.
-    반환: {(지역, 업종): {"grid": log(1 + mm) 격자, "point": [격자], "draws": [격자, 추출]}}. 강수 곡선은 기온과 따로 더해지므로 기온은 아무 값이다."""
+    """
+    칸(지역 × 업종)마다 HGAM의 강수 곡선을 격자로 냄 (점추정과 부트스트랩 추출값)
+    입력: fitted 맞춘 모형 dict / cells 지역 × 업종 표 (26행, region·industry 열) / max_mm 격자 끝 일강수량(mm) / n_points 격자 점 수
+    출력: dict {(지역, 업종): {"grid": log(1 + mm) 격자 (점 수,), "point": 곡선 (점 수,) log, "draws": (점 수, 추출 수) log 또는 None}}
+    알고리즘
+    1. 0mm와 0.1~max_mm의 로그 간격 점으로 격자를 만들고 log(1 + mm)로 바꿈
+    2. 칸 × 격자 행을 만듦 (기온은 25℃로 고정, 강수 곡선은 기온과 따로 더해져 값은 상관없음)
+    3. 곡선 = 날씨 몫(그 강수량) − 날씨 몫(0mm), 추출값이 있으면 모든 추출로도 냄
+    4. 칸마다 격자 행을 나눠 담음
+    """
     grid_mm = np.unique(np.r_[0.0, np.geomspace(0.1, max_mm, n_points)])
     grid_log = np.log1p(grid_mm)
     keys = cells[["region", "industry"]].drop_duplicates()
@@ -323,8 +503,17 @@ def rain_curves(fitted: dict, cells: pd.DataFrame, max_mm: float, n_points: int 
 
 
 def heat_curves(fitted: dict, cells: pd.DataFrame, reference: dict, max_temp: float, n_points: int = 400) -> dict:
-    """칸(지역 × 업종)마다 HGAM의 기온 곡선: 일최고기온 격자에서 예측(그 기온) − 예측(기준 기온). 강수는 0mm. 점추정과 부트스트랩 추출값.
-    reference = 지역마다 기준 기온 (폭염일 효과의 기준과 같음). 반환: rain_curves와 같은 모양 (grid = 일최고기온 ℃)."""
+    """
+    칸(지역 × 업종)마다 HGAM의 기온 곡선을 격자로 냄 (점추정과 부트스트랩 추출값)
+    입력: fitted 맞춘 모형 dict / cells 지역 × 업종 표 (26행, region·industry 열) / reference 지역별 기준 기온(℃, 폭염일 효과의 기준과 같음)
+        / max_temp 격자 끝 일최고기온(℃) / n_points 격자 점 수
+    출력: dict {(지역, 업종): {"grid": 일최고기온 격자(℃) (점 수,), "point": 곡선 (점 수,) log, "draws": (점 수, 추출 수) log 또는 None}}
+    알고리즘
+    1. 가장 낮은 기준 기온부터 max_temp까지 같은 간격 격자를 만듦
+    2. 칸 × 격자 행을 만듦 (강수 log 0 = 0mm)
+    3. 곡선 = 날씨 몫(그 기온) − 날씨 몫(그 지역 기준 기온), 추출값이 있으면 모든 추출로도 냄
+    4. 칸마다 격자 행을 나눠 담음
+    """
     grid = np.linspace(min(reference.values()), max_temp, n_points)
     keys = cells[["region", "industry"]].drop_duplicates()
     rows = keys.merge(pd.DataFrame({"tmax_day": grid}), how="cross").assign(rain_log=0.0)
@@ -343,12 +532,20 @@ EVENT_DAY_VALUE = {"rain": "rain_sum_day", "heat": "tmax_day"}       # 기대피
 
 def expected_damage(cells: pd.DataFrame, days: pd.DataFrame, years: list[int], max_observed: dict, curves: dict,
                     event: str = "rain") -> pd.DataFrame:
-    """칸마다 하반기 기대피해(원) = (1/연도 수) Σ_장기 관측의 이상기상일 하루 평균 매출 × (1 − exp(곡선(그날 값))).
-    - event = "rain": 강수일, 곡선 = 예측(그 강수량) − 예측(0mm) (rain_curves, 격자는 log(1 + mm)). 강한 비는 강수량에 담겨 있다.
-    - event = "heat": 폭염일, 곡선 = 예측(그 기온) − 예측(기준 기온) (heat_curves, 격자는 ℃).
-    그날 값이 2025년 관측 최댓값(max_observed)을 넘는 날의 몫(외삽 비중)도 낸다.
-    cells: region, industry, ksic_group, sales_day (draw 열이 있으면 추출값마다 그 추출값의 곡선).
-    반환에 <event>_days_per_year(연평균 이상기상일 수)를 붙인다."""
+    """
+    칸마다 장기 관측 빈도로 하반기 기대피해(원/년)를 냄
+    입력: cells 지역 × 업종 표 (점추정 26행 또는 추출 × 지역 × 업종, sales_day 하루 평균 매출 원) / days 관측소 날 표 (station_days 결과)
+        / years [첫해, 끝해] / max_observed 지역별 2025년 관측 최댓값(mm 또는 ℃) / curves rain_curves 또는 heat_curves 결과
+        / event "rain"(강수일) 또는 "heat"(폭염일)
+    출력: 표 (cells와 같은 행) — draw·region·industry·ksic_group + expected(하반기 기대피해, 원/년), extrapolated_share(관측 최댓값을 넘는 날의 피해 몫, 0~1),
+        <event>_days_per_year(연평균 이상기상일 수)
+    알고리즘
+    1. years 범위의 이상기상일만 남김
+    2. 지역마다 그날 값(강수: log(1 + mm), 강한 비도 강수량에 담김 / 폭염: ℃)을 칸의 곡선 격자에 선형 보간 (draw 열이 있으면 그 추출의 곡선)
+    3. 칸 × 날 피해 = 하루 평균 매출 × (1 − exp(곡선 값))
+    4. 날을 합해 연도 수로 나눔 → expected
+    5. 그날 값이 max_observed를 넘는 날의 피해 ÷ 전체 피해 → extrapolated_share
+    """
     q = days[days["year"].between(years[0], years[1]) & days[event]]
     n_years = years[1] - years[0] + 1
     keys = [k for k in ["draw", "region", "industry", "ksic_group"] if k in cells.columns]
@@ -375,11 +572,19 @@ def expected_damage(cells: pd.DataFrame, days: pd.DataFrame, years: list[int], m
 # 4. 쿠폰 감쇄 (⑤)
 # ==============================================================================================================
 def coupon_table(cfg: dict, cells: pd.DataFrame) -> pd.DataFrame:
-    """지역 × 업종마다 소비쿠폰 근거 등급과 감쇄율.
-    등급 A: ⑤에 지역 × 업종 값이 있고 양(+) / B: 지역(비수도권) 또는 업종 한쪽 값이 양(+)이고 반대 근거 없음 /
-    C: 근거 없음(수도권이고 업종 값이 없거나 전국 업종 값뿐) / X: 업종 값이 음(−)이라 쿠폰을 권하지 않음.
-    대응 확신이 낮은 업종(map_confidence = 낮음)은 A를 B로 낮춘다.
-    감쇄율(A·B): 피해액만큼 쿠폰 예산을 쓰면 손실의 p(재정 투입 대비 사용처 추가 매출 비율)만큼 메운다 [문헌 적용]."""
+    """
+    지역 × 업종마다 소비쿠폰 근거 등급과 감쇄율을 정함
+    입력: cfg 설정(settings.md support.coupon, 문헌 ⑤의 값) / cells 지역 × 업종 표 (26행, region·industry·ksic_group)
+    출력: 표 (지역 × 업종 26행) — region_class, coupon_category, map_confidence, grade(A·B·C·X), basis(근거 글),
+        offset_point·offset_low·offset_high(감쇄율 0~1, A·B만), usable_note(사용처 주의 글)
+    알고리즘
+    1. 지역 분류(수도권·비수도권)와 업종의 ⑤ 업종 대응·확신을 찾음
+    2. 업종 값이 음(−)이고 유의하면 X (쿠폰을 권하지 않음)
+    3. 아니고 지역 × 업종 값이 양(+)이면 A, 업종 대응 확신이 낮으면 B로 낮춤
+    4. 아니고 지역 전체 값이 유의한 양(+)이면 B
+    5. 나머지는 C (근거 없음: 수도권이고 업종 값이 없거나 전국 업종 값뿐)
+    6. A·B에만 감쇄율 = pass_through(재정 투입 대비 사용처 추가 매출 비율) 점·하한·상한을 붙임 (피해액만큼 쿠폰을 쓰면 손실의 p를 메움) [문헌 적용]
+    """
     c = get(cfg, "support.coupon")
     p = c["pass_through"]
     rows = []
@@ -415,8 +620,16 @@ def coupon_table(cfg: dict, cells: pd.DataFrame) -> pd.DataFrame:
 # 5. 회복력 부족 지수와 4유형
 # ==============================================================================================================
 def closure_rates(cfg: dict, biz: pd.DataFrame) -> pd.DataFrame:
-    """인허가 사업장의 폐업률 = 기간 중 폐업 ÷ (기간 시작에 영업 중 + 기간 중 개업). 영업 temp_closure_days일 이내 폐업은 뺀다.
-    반환: biz에 붙일 열(active_base, closed)을 셀 수 있게 사업장마다 표시한 표."""
+    """
+    폐업률을 셀 대상 사업장을 고르고 기간 중 폐업 여부를 표시함 (폐업률 = 기간 중 폐업 ÷ (기간 시작에 영업 중 + 기간 중 개업))
+    입력: cfg 설정(settings.md support.closure.years, bizreg.temp_closure_days) / biz 인허가 사업장 표 (사업장 행, open_date·close_date·status)
+    출력: 표 (대상 사업장 행) — biz 열 + closed(기간 중 폐업, 참/거짓)
+    알고리즘
+    1. 기간 = support.closure.years 첫해 1월 1일 ~ 끝해 12월 31일
+    2. 영업 temp_closure_days일 이내에 폐업한 사업장은 뺌
+    3. 기간 끝까지 개업했고 기간 시작에 살아 있던(폐업일 없음 또는 시작 뒤 폐업) 사업장만 남김
+    4. 기간 안에 폐업했으면 closed = True
+    """
     lo, hi = get(cfg, "support.closure.years")
     start, end = pd.Timestamp(f"{lo}-01-01"), pd.Timestamp(f"{hi}-12-31")
     temp = get(cfg, "bizreg.temp_closure_days")
@@ -431,11 +644,26 @@ def closure_rates(cfg: dict, biz: pd.DataFrame) -> pd.DataFrame:
 
 
 def percentile_within(s: pd.Series, by: pd.Series) -> pd.Series:
+    """
+    묶음 안에서 값의 백분위 순위를 냄
+    입력: s 값 열 / by 묶음 열 (s와 같은 행)
+    출력: 열 (s와 같은 행) — 묶음 안 백분위 (0~1, 클수록 큼)
+    알고리즘
+    1. by로 묶어 rank(pct=True)
+    """
     return s.groupby(by).rank(pct=True)
 
 
 def cell_closure(cfg: dict, biz: pd.DataFrame) -> pd.DataFrame:
-    """지역 × 업종(KSIC 소분류)의 폐업률 (support.closure.years). 인허가 업종이 없는 소분류는 줄이 없다."""
+    """
+    지역 × 업종(KSIC 소분류)의 폐업률을 냄
+    입력: cfg 설정(settings.md support.closure.years) / biz 인허가 사업장 표 (사업장 행, region·card_group)
+    출력: 표 (지역 × 업종, 인허가 업종이 없는 소분류는 줄 없음) — region, ksic_group, n_base(대상 사업장 수), n_closed(폐업 수), closure_rate(0~1)
+    알고리즘
+    1. closure_rates로 대상 사업장과 폐업 표시를 냄
+    2. 지역 × card_group마다 대상 수·폐업 수를 세고 비율을 냄
+    3. card_group 열 이름을 ksic_group으로 바꿈
+    """
     b = closure_rates(cfg, biz)
     g = b.groupby(["region", "card_group"]).agg(n_base=("closed", "size"), n_closed=("closed", "sum")).reset_index()
     g["closure_rate"] = g["n_closed"] / g["n_base"]
@@ -443,7 +671,16 @@ def cell_closure(cfg: dict, biz: pd.DataFrame) -> pd.DataFrame:
 
 
 def market_closure(cfg: dict, biz: pd.DataFrame, markets: pd.DataFrame) -> pd.DataFrame:
-    """상권 안 인허가 사업장의 폐업률. 좌표(bizreg.coord_crs)를 상권 좌표계(market_area.crs)로 바꿔 상권 경계 안의 점을 센다."""
+    """
+    상권(또는 행정동) 경계 안 인허가 사업장의 폐업률을 냄
+    입력: cfg 설정(settings.md) / biz 인허가 사업장 표 (사업장 행, x·y 좌표) / markets 경계 표 (market_id, region, geometry_wkt; 상권 또는 행정동)
+    출력: 표 (경계 행, 대상 사업장이 없는 경계는 줄 없음) — market_id, n_base, n_closed, closure_rate(0~1)
+    알고리즘
+    1. closure_rates로 대상 사업장을 고르고 좌표가 있는 것만 남김
+    2. 좌표를 bizreg.coord_crs에서 상권 좌표계 market_area.crs로 바꿔 점으로 만듦
+    3. 경계 안의 점을 공간 결합하고 사업장 지역과 경계 지역이 같은 것만 남김
+    4. 경계마다 대상 수·폐업 수·비율을 냄
+    """
     import geopandas as gpd
     from shapely import wkt
     b = closure_rates(cfg, biz)
@@ -460,14 +697,31 @@ def market_closure(cfg: dict, biz: pd.DataFrame, markets: pd.DataFrame) -> pd.Da
 
 
 def capacity_index(frame: pd.DataFrame, group_col: str = "region") -> pd.Series:
-    """회복력 부족 지수 = 지역 안 백분위의 평균: 점포당 매출이 낮을수록, 폐업률이 높을수록 크다 (0~1). 폐업률이 없으면 점포당 매출만."""
+    """
+    회복력 부족 지수(0~1, 클수록 취약)를 냄
+    입력: frame 단위 표 (지역 × 업종, 상권, 행정동 등; per_store_sales 원, closure_rate 0~1) / group_col 백분위를 낼 묶음 열 (기본 region)
+    출력: 열 (frame과 같은 행) — 지수 0~1
+    알고리즘
+    1. 점포당 매출 작음 = 1 − 묶음 안 백분위 + 1 ÷ 묶음 안 개수 (가장 작은 것이 1)
+    2. 폐업률 높음 = 묶음 안 백분위
+    3. 두 값의 평균 (폐업률이 없으면 점포당 매출만)
+    """
     small = 1 - percentile_within(frame["per_store_sales"], frame[group_col]) + 1 / frame.groupby(group_col)["per_store_sales"].transform("count")
     closure = percentile_within(frame["closure_rate"], frame[group_col])
     return pd.concat([small, closure], axis=1).mean(axis=1, skipna=True)
 
 
 def assign_types(frame: pd.DataFrame, damage_col: str, capacity_col: str, share: float, group_col: str = "region") -> pd.Series:
-    """지역 안에서 피해(damage_col)와 회복력 부족(capacity_col)의 상위 share를 기준으로 4유형."""
+    """
+    지역 안 피해 상위와 회복력 부족 상위로 4유형을 나눔
+    입력: frame 단위 표 (지역 × 업종 또는 상권) / damage_col 피해 열 (순기대피해율 등, 0~1) / capacity_col 회복력 부족 열 (0~1)
+        / share 상위 비율 (예: 0.3) / group_col 묶음 열 (기본 region)
+    출력: 열 (frame과 같은 행) — 유형 1~4 (1 피해 큼·회복력 낮음, 2 피해 큼·회복력 높음, 3 피해 작음·회복력 낮음, 4 피해 작음·회복력 높음)
+    알고리즘
+    1. 묶음 안에서 피해·회복력 부족을 큰 순으로 순위 매김 (같은 값은 먼저 나온 순)
+    2. k = ceil(묶음 안 개수 × share)
+    3. 순위 k 안이면 상위, 둘 다 상위 1, 피해만 2, 회복력 부족만 3, 나머지 4
+    """
     dmg = frame[damage_col].groupby(frame[group_col]).rank(ascending=False, method="first")
     cap = frame[capacity_col].groupby(frame[group_col]).rank(ascending=False, method="first")
     n = frame.groupby(group_col)[damage_col].transform("count")
@@ -480,8 +734,16 @@ def assign_types(frame: pd.DataFrame, damage_col: str, capacity_col: str, share:
 # 6. 상권(2차): 지역 × 업종 값을 상권의 업종 구성으로 나눈다
 # ==============================================================================================================
 def market_values(composition: pd.DataFrame, cell_rate: pd.DataFrame) -> pd.DataFrame:
-    """상권마다 하반기 기대피해 = Σ_묶음 상권 추정 매출(184일) × 그 업종의 기대피해율(기대피해 ÷ 184일 매출).
-    composition: market_id, region, bundle, est_sales, n_store. cell_rate: region, ksic_group, rate(+ draw)."""
+    """
+    상권마다 하반기 기대피해를 업종 구성으로 나눠 냄
+    입력: composition 상권 × 묶음 표 (market_id, region, bundle, est_sales 184일 추정 매출 원, n_store)
+        / cell_rate 지역 × 업종 기대피해율 표 (region, ksic_group, rate = 기대피해 ÷ 184일 매출; draw 열이 있으면 추출 × 지역 × 업종)
+    출력: 표 (상권 행, draw가 있으면 상권 × 추출) — expected(하반기 기대피해, 원), est_sales(추정 매출 합, 원), covered_sales(rate가 있는 묶음의 매출 합, 원)
+    알고리즘
+    1. 묶음 이름에서 KSIC 소분류(ksic_group)를 뽑음
+    2. 지역 × 업종 rate를 붙이고 피해 = 추정 매출 × rate (rate가 없으면 0)
+    3. 상권(과 추출)마다 피해 합, 매출 합, rate가 있는 묶음의 매출 합을 냄
+    """
     comp = composition.copy()
     comp["ksic_group"] = analysis.bundle_ksic(comp["bundle"])
     keys = ["region", "ksic_group"] + (["draw"] if "draw" in cell_rate.columns else [])
@@ -493,11 +755,16 @@ def market_values(composition: pd.DataFrame, cell_rate: pd.DataFrame) -> pd.Data
 
 
 def allocation_noise(cfg: dict) -> pd.DataFrame:
-    """경기에서 시 × 업종 매출을 새 배분 규칙(code/allocation/learn_weights.py의 시험, 고른 방식)으로 행정동에 나눈 값과 실제의 비(log).
-    2025년 7~12월 매달 22일~말일 합계이고, 시험 시를 빼고 배운 규칙이다. 상권·행정동 배분의 오차를 가늠하는 데 쓴다.
-    그 업종 점포가 있는 행정동만 쓴다: 강남·춘천의 상권 × 묶음 추정 매출은 점포가 있는 곳에만 있고, 점포가 없는 행정동은 나눈 값이 0원에 가까워
-    비가 수억 배로 커진다(2026-10-23 이전의 점포 비중 오차도 점포가 있는 행정동만 썼다).
-    반환: city, dong, g(업종), amt(실제), allocated(나눈 값), log_ratio (행정동 × 업종마다)."""
+    """
+    경기에서 잰 행정동 배분 오차를 행정동 × 업종 표로 냄 (상권·행정동 배분의 오차를 가늠하는 데 씀)
+    입력: cfg 설정(settings.md, 여기서는 안 씀)
+    출력: 표 (경기 행정동 × 업종, 그 업종 점포가 있는 행정동만) — city, dong, g(업종), amt(실제, 원), allocated(나눈 값, 원), log_ratio(log(실제 ÷ 나눈 값))
+    알고리즘
+    1. 배분 규칙 시험(code/allocation/learn_weights.py, 그 시를 빼고 배운 고른 방식)의 기간 오차 표를 읽음 (2025년 7~12월 매달 22일~말일 합계)
+    2. 경기 학습 입력의 점포 수를 행정동 × 업종마다 합쳐 붙임
+    3. 점포가 없는 행정동은 뺌 (강남·춘천의 상권 × 묶음 추정 매출은 점포가 있는 곳에만 있고, 점포가 없으면 나눈 값이 0원에 가까워 비가 수억 배로 커짐)
+    4. 열 이름을 amt·allocated로 바꿔 돌려줌
+    """
     period = pd.read_parquet(analysis.allocation_result(analysis.LEARN_DIR, "기간_오차.parquet"))
     stores = pd.read_parquet(analysis.allocation_result("경기_학습_입력", "stores.parquet"))
     store_count = stores.groupby(["city", "dong", "g"], as_index=False)["n"].sum()
@@ -508,9 +775,18 @@ def allocation_noise(cfg: dict) -> pd.DataFrame:
 
 def market_type_draws(cfg: dict, composition: pd.DataFrame, rate_draws: pd.DataFrame, closure: pd.DataFrame,
                       noise: pd.DataFrame) -> pd.DataFrame:
-    """상권 4유형의 안정성. 추출마다 (1) 업종 기대피해율은 효과 추출값 하나, (2) 상권 × 묶음 추정 매출에는 경기에서 잰 배분 오차
-    (행정동 × 업종의 실제 ÷ 새 배분 규칙으로 나눈 값, allocation_noise, 같은 업종에서 복원추출)를 곱해 상권 값과 4유형을 다시 낸다.
-    rate_draws: draw, region, ksic_group, rate. 반환: market_id, region, draw, type."""
+    """
+    상권 4유형을 추출마다 다시 내 안정성을 잼
+    입력: cfg 설정(settings.md support.priority) / composition 상권 × 묶음 표 (est_sales 원, n_store) / rate_draws 추출값 표 (추출 × 지역 × 업종, rate 0~1)
+        / closure 상권 폐업률 표 (market_id, closure_rate) / noise 경기 행정동 × 업종 배분 오차 표 (allocation_noise 결과, log_ratio)
+    출력: 표 (추출 × 상권, support.priority.n_draws번) — market_id, region, draw, type(1~4)
+    알고리즘
+    1. 업종마다 배분 오차 배율 exp(log_ratio) 모음을 만듦 (그 업종 값이 없으면 전체 모음)
+    2. 추출 b마다 효과 추출값 하나를 차례로 고름 (b를 추출값 수로 나눈 나머지)
+    3. 상권 × 묶음 추정 매출에 같은 업종 배율을 하나씩 복원추출해 곱함
+    4. 피해 = 매출 × 업종 rate, 상권마다 합해 기대피해율과 점포당 매출을 냄
+    5. 폐업률을 붙여 capacity_index, assign_types(top_share)로 유형을 냄
+    """
     p = get(cfg, "support.priority")
     rng = np.random.default_rng(p["seed"])
     comp = composition.copy()
@@ -538,6 +814,13 @@ def market_type_draws(cfg: dict, composition: pd.DataFrame, rate_draws: pd.DataF
 
 
 def stability_label(cfg: dict, p_type1: pd.Series) -> pd.Series:
+    """
+    1유형에 드는 비율로 안정성 글을 붙임
+    입력: cfg 설정(settings.md support.priority.stable) / p_type1 1유형 비율 열 (0~1)
+    출력: 열 (p_type1과 같은 행) — "확정"·"검토"·"보류"
+    알고리즘
+    1. confirm 이상이면 확정, review 이상이면 검토, 그 밑은 보류
+    """
     s = get(cfg, "support.priority.stable")
     return pd.Series(np.select([p_type1 >= s["confirm"], p_type1 >= s["review"]], ["확정", "검토"], "보류"), index=p_type1.index)
 
@@ -546,13 +829,28 @@ def stability_label(cfg: dict, p_type1: pd.Series) -> pd.Series:
 # 7. 경기 백테스트
 # ==============================================================================================================
 def gyeonggi_t_ref(table: pd.DataFrame) -> dict:
-    """경기 시마다의 기준 기온 (강남·춘천과 같은 규칙: 7~8월 폭염이 아닌 날 일최고기온의 중앙값)."""
+    """
+    경기 시마다 기준 기온을 냄
+    입력: table 팀 공유 표 (지역 × 업종 × 날)
+    출력: dict {시: 기준 기온(℃)}
+    알고리즘
+    1. reference_temperature를 "경기" 자료로 부름 (강남·춘천과 같은 규칙: 7~8월 폭염이 아닌 날 일최고기온의 중앙값)
+    """
     return reference_temperature(table, "경기")
 
 
 def observed_event_rate(sales: pd.DataFrame, days: pd.DataFrame, keys: list[str], event: str = "rain") -> pd.DataFrame:
-    """모형 없이 잰 이상기상일 매출 변화(%): 이상기상일 매출 합 ÷ 같은 달 · 같은 날 유형(평일/쉬는 날)의 평상시 날 평균으로 만든 기준 합 − 1.
-    sales: keys + city, date, amt. days: city, date, month, offday, normal, <event>."""
+    """
+    모형 없이 이상기상일 매출 변화(%)와 감소액(원)을 잼
+    입력: sales 매출 표 (keys × 날, city·date·amt 원) / days 시 × 날 표 (city, date, month, offday 쉬는 날, normal 평상시, <event> 표시)
+        / keys 묶을 열 / event "rain" 또는 "heat"
+    출력: 표 (keys 조합마다 1행) — event_sales(이상기상일 매출 합, 원), base_sales(기준 합, 원), n_event_days, observed_pct(%), observed_loss(기준 − 실제, 원)
+    알고리즘
+    1. 매출에 날 정보를 붙임
+    2. 기준 = keys × 달 × 날 유형(평일/쉬는 날)마다 평상시 날 매출 평균
+    3. 이상기상일 행에 기준을 붙여 keys마다 실제 합·기준 합·날 수를 냄
+    4. observed_pct = (실제 합 ÷ 기준 합 − 1) × 100, observed_loss = 기준 합 − 실제 합
+    """
     s = sales.merge(days[["city", "date", "month", "offday", "normal", event]], on=["city", "date"])
     base = s[s["normal"].astype(bool)].groupby(keys + ["month", "offday"])["amt"].mean().rename("base").reset_index()
     ev = s[s[event].astype(bool)].merge(base, on=keys + ["month", "offday"], how="inner")
@@ -563,7 +861,15 @@ def observed_event_rate(sales: pd.DataFrame, days: pd.DataFrame, keys: list[str]
 
 
 def precision_at(pred: pd.Series, obs: pd.Series, share: float) -> float:
-    """예측 상위 share 가운데 실제로도 상위 share에 든 비율."""
+    """
+    예측 상위 share 가운데 실제로도 상위 share에 든 비율을 냄
+    입력: pred 예측 값 열 (클수록 위) / obs 실제 값 열 (같은 index, 클수록 위) / share 상위 비율 (0~1)
+    출력: 실수 0~1
+    알고리즘
+    1. k = ceil(개수 × share), 최소 1
+    2. 예측·실제 각각 큰 순 상위 k개의 index를 고름
+    3. 겹친 개수 ÷ k
+    """
     k = max(1, int(np.ceil(len(pred) * share)))
     top_pred = set(pred.sort_values(ascending=False).index[:k])
     top_obs = set(obs.sort_values(ascending=False).index[:k])
@@ -571,7 +877,15 @@ def precision_at(pred: pd.Series, obs: pd.Series, share: float) -> float:
 
 
 def gyeonggi_predicted_effects(cfg: dict, table: pd.DataFrame) -> pd.DataFrame:
-    """경기 학습 해(support.backtest.train_years)로 맞춘 HGAM의 시 × 업종 강수일·폭염일 효과(log)와 하루 피해액."""
+    """
+    경기 학습 해로 HGAM을 맞춰 시 × 업종 효과와 하루 피해액을 냄
+    입력: cfg 설정(settings.md support.backtest) / table 팀 공유 표 (지역 × 업종 × 날)
+    출력: 표 (경기 시 × 업종, 8개 시 × 13업종) — cell_effects와 같은 열 (log_rain·log_heat 등 log, loss_* 하루 원)
+    알고리즘
+    1. support.backtest.dataset 자료의 학습 해(train_years) 행만 남김
+    2. fit_hgam으로 맞춤
+    3. 경기 기준 기온(gyeonggi_t_ref)으로 weather_changes → cell_effects
+    """
     years = get(cfg, "support.backtest.train_years")
     rows = table[table["data"].eq(get(cfg, "support.backtest.dataset")) & table["year"].isin(years)].reset_index(drop=True)
     f = fit_hgam(cfg, rows)
@@ -580,12 +894,21 @@ def gyeonggi_predicted_effects(cfg: dict, table: pd.DataFrame) -> pd.DataFrame:
 
 def backtest(cfg: dict, table: pd.DataFrame, alloc_sales: pd.DataFrame, alloc_days: pd.DataFrame, event: str = "rain",
              predicted: pd.DataFrame | None = None) -> dict:
-    """학습 해로 고른 순위와 시험 해의 실제 이상기상일 감소를 견준다 (시마다, 그 뒤 시 평균). event = "rain"(강수일) 또는 "heat"(폭염일).
-    predicted = gyeonggi_predicted_effects의 결과 (주지 않으면 여기서 맞춘다. 같은 모형을 두 번 맞추지 않으려고 넘긴다).
-    - 업종: 시 안 분석 업종(공통 업종 13개)의 예측 효과(학습 해 HGAM) 순위 ↔ 시험 해 관측 변화율 순위
-    - 행정동: 예측 변화율 = Σ 업종 학습 해 매출 비중 × 시 업종 효과. 관측 변화율·감소액 = 시험 해 강수일 매출과 평상시 기준의 차이
-      감소액 순위는 기준선 "학습 해 매출 규모 순"과 견준다. 감소율 순위의 기준선은 무작위(상위 비율 = top_share)
-    반환: {"industry": 시별 지표, "dong": 시별 지표, "industry_rows": 업종 행, "dong_rows": 행정동 행}"""
+    """
+    학습 해로 고른 업종·행정동 순위가 시험 해의 실제 이상기상일 감소와 맞는지 시마다 잼
+    입력: cfg 설정(settings.md support.backtest) / table 팀 공유 표 / alloc_sales 경기 시 × 행정동 × 업종 × 날 매출 표 (city, dong, g, date, amt 원)
+        / alloc_days 경기 시 × 날 표 (month, offday, normal, rain·heat) / event "rain"(강수일) 또는 "heat"(폭염일)
+        / predicted gyeonggi_predicted_effects 결과 (없으면 여기서 맞춤, 같은 모형을 두 번 맞추지 않으려고 넘김)
+    출력: dict {"industry": 시별 지표 표 (n, spearman, precision_top), "industry_rows": 시 × 업종 행,
+        "dong": 시별 지표 표 (n, spearman_rate, precision_rate, spearman_loss, precision_loss, precision_loss_size_only), "dong_rows": 시 × 행정동 행}
+    알고리즘
+    1. 예측 효과(%) = (exp(log_<event>) − 1) × 100, 매출을 학습 해·시험 해로 나눔
+    2. 업종: 시험 해 시 × 업종 관측 변화율(observed_event_rate)과 예측을 맞대고, 시마다 스피어만 상관과 상위 top_share 적중률(감소가 큰 쪽)
+    3. 행정동 예측 변화율 = 학습 해 행정동 안 업종 매출 비중으로 시 업종 예측을 가중 평균
+    4. 시험 해 행정동 관측 변화율·감소액을 붙이고, 시 매출 비중이 min_dong_sales_share보다 작은 행정동은 뺌
+    5. 예측 감소액 = −예측 변화율 × 학습 해 매출
+    6. 시마다 변화율·감소액의 스피어만 상관과 적중률, 기준선 "학습 해 매출 규모 순"의 감소액 적중률을 냄 (변화율 기준선은 무작위 = top_share)
+    """
     p = get(cfg, "support.backtest")
     pred = (gyeonggi_predicted_effects(cfg, table) if predicted is None else predicted).copy()
     pred["pred_pct"] = np.expm1(pred[f"log_{event}"]) * 100
@@ -630,7 +953,14 @@ def backtest(cfg: dict, table: pd.DataFrame, alloc_sales: pd.DataFrame, alloc_da
 # 8. 카드 문장
 # ==============================================================================================================
 def won(x: float) -> str:
-    """원 → 만 원·억 원 표기."""
+    """
+    원 금액을 만 원·억 원 글로 바꿈
+    입력: x 금액(원)
+    출력: 글 (예: "3.2억 원", "1,250만 원", 빈 값이면 "—")
+    알고리즘
+    1. 빈 값이면 "—"
+    2. 절댓값이 1억 이상이면 억 원(소수 한 자리), 아니면 만 원(정수, 천 단위 쉼표)
+    """
     if pd.isna(x):
         return "—"
     a = abs(x)
@@ -640,6 +970,13 @@ def won(x: float) -> str:
 
 
 def pct(x: float, digits: int = 1) -> str:
+    """
+    퍼센트 값을 부호 붙은 글로 바꿈
+    입력: x 값(%) / digits 소수 자리 수
+    출력: 글 (예: "+3.1%", 빈 값이면 "—")
+    알고리즘
+    1. 빈 값이면 "—", 아니면 부호와 digits 자리로 적고 % 붙임
+    """
     return "—" if pd.isna(x) else f"{x:+.{digits}f}%"
 
 
@@ -655,7 +992,19 @@ LONG_TERM = {
 
 
 def cell_card(r) -> dict:
-    """지역 × 업종 카드 한 장 (항목마다 근거 표시). 강수일과 폭염일을 같은 단계로 적는다."""
+    """
+    지역 × 업종 카드 한 장의 항목 글을 만듦 (항목마다 근거 표시)
+    입력: r 14 노트북 cells 표의 한 행 (지역 × 업종; 효과 %, 피해 원, 순피해 비율, 자격, 유형, 쿠폰 열)
+    출력: dict {title, damage, select, coupon, long_term, heat} — 글
+    알고리즘
+    1. damage: 강수일·폭염일을 같은 단계로 하루 효과(구간), 하루 피해액, 하반기 기대피해(구간), 하루 순피해와 순피해 비율을 적음
+    2. 자격이 있으면 지원 판단에 넣는 하반기 순기대피해(비·폭염)를, 큰 매장 몫이 있으면 소상공인 피해는 더 작다는 주의를 덧붙임
+    3. select: 자격 미달이면 "자격 미달" 글, 아니면 유형과 1유형 확률·안정성
+    4. coupon: 등급 X면 권하지 않음 / 자격 미달이면 계산 안 함 / A·B인데 쿠폰 적용 아님이면 순피해 0 / A·B면 메우는 금액·비율과 필요 예산 배수
+       / 나머지는 근거 없음; 사용처 주의가 있으면 붙임
+    5. long_term: 자격이 있으면 그 유형의 장기 대응, 없으면 1·3유형은 3유형 문장, 2·4유형은 4유형 문장
+    6. heat: 폭염일 효과(구간)와 피해 금액에 넣는지
+    """
     title = f"{r['region']} · {r['industry']}"
     rain_part = (f"강수일 하루 매출 {pct(r['rain_pct'])} (95% 구간 {pct(r['rain_lo'])}~{pct(r['rain_hi'])}), 하루 {won(r['loss_rain'])}, "
                  f"하반기 기대피해 {won(r['expected'])} (구간 {won(r['exp_lo'])}~{won(r['exp_hi'])}), 다음 날 되돌아옴을 뺀 하루 순피해 {won(r['net_loss_day'])} "
@@ -707,7 +1056,15 @@ TYPE_SHORT = {1: "1유형(피해 큼 · 회복력 낮음, 우선 지원)", 2: "2
 
 
 def response_card_text(r) -> str:
-    """웹페이지 대응 카드의 지역 한 줄 (HTML). r = 14 노트북 cells 표의 한 행 (cell_card와 같은 열)."""
+    """
+    웹페이지 대응 카드의 지역 한 줄(HTML)을 만듦
+    입력: r 14 노트북 cells 표의 한 행 (지역 × 업종, cell_card와 같은 열)
+    출력: 글 (HTML, "<b>지역</b>: 머리<br>· 단기: ...<br>· 장기: ...")
+    알고리즘
+    1. 머리: 자격 미달이면 효과의 95% 구간이 모두 0을 포함한다는 글, 아니면 유형·안정성·효과·하반기 순기대피해
+    2. 단기: 등급 X면 권하지 않음 / 자격 미달이면 계산 안 함 / A·B인데 쿠폰 적용 아님이면 순피해 0 / A·B면 메우는 금액·비율 / 나머지는 근거 없음
+    3. 장기: 자격이 있으면 그 유형의 짧은 대응, 없으면 1·3유형은 3유형 문장, 2·4유형은 4유형 문장
+    """
     effects = (f"강수일 {pct(r['rain_pct'])} (95% 구간 {pct(r['rain_lo'])}~{pct(r['rain_hi'])}) · "
                f"폭염일 {pct(r['heat_pct'])} (95% 구간 {pct(r['heat_lo'])}~{pct(r['heat_hi'])})")
     if not r["eligible"]:
@@ -731,9 +1088,18 @@ def response_card_text(r) -> str:
 
 
 def response_cards(template: pd.DataFrame, cells: pd.DataFrame, big_share: dict) -> pd.DataFrame:
-    """웹페이지 대응 카드(response_cards.csv와 같은 열: industry_group·title·text·status)를 14 노트북 결과로 채운 초안.
-    template = 지금의 response_cards.csv (업종 묶음과 제목은 그대로). 묶음의 KSIC 소분류(앞 세 자리)가 분석 업종(공통 업종 13개)이면 강남·춘천 두 줄,
-    아니면 "판정하지 않음"."""
+    """
+    웹페이지 대응 카드 표를 14 노트북 결과로 채운 초안을 만듦
+    입력: template 지금의 response_cards.csv (업종 묶음 행, industry_group·title) / cells 지역 × 업종 표 (26행)
+        / big_share {지역: 종합 소매(471) 매출 가운데 백화점·쇼핑몰·면세점 몫 0~1}
+    출력: 표 (template와 같은 행) — industry_group, title(그대로), text(HTML), status("draft_14")
+    알고리즘
+    1. 묶음마다 앞 세 자리 KSIC 소분류로 cells의 강남·춘천 행을 찾음
+    2. 없으면 "상권 추정 제외 업종"은 그 설명 글, 나머지는 분석 업종(공통 업종 13개) 밖이라 판정하지 않는다는 글
+    3. 있으면 지역마다 response_card_text 한 줄
+    4. 471이면 종합 소매 전체 값이라는 주의, 강남 큰 매장 몫이 있으면 그 비중과 소상공인 피해가 더 작다는 글을 덧붙임
+    5. 계산 방식 주석 한 줄을 붙이고 줄을 <br>로 이음
+    """
     out = template[["industry_group", "title"]].copy()
     texts = []
     for g in out["industry_group"]:
@@ -762,14 +1128,21 @@ def response_cards(template: pd.DataFrame, cells: pd.DataFrame, big_share: dict)
 
 
 # ==============================================================================================================
-# 9. 상황별 정책표 (지역 × 업종마다 "어떤 상황에서 어떤 정책을 쓰는가", 2026-10-15)
+# 9. 상황별 정책표 (지역 × 업종마다 "어떤 상황에서 어떤 정책을 쓰는가")
 # ==============================================================================================================
 PREVENTION_TEXT = {"delivery": "배달·포장 판촉", "online": "온라인 주문·배송 판로",
                    "reschedule": "예약·방문을 맑은 날로 옮기도록 알림", "none": "대체 판로 없음"}
 
 
 def situations(cfg: dict) -> pd.DataFrame:
-    """상황 네 가지의 정의 (기준값은 weather.episode.events와 같다). 기상현상의 단기 매출 영향만 다룬다(물가 경로는 2026-10-15에 뺌)."""
+    """
+    상황 네 가지(비 예보, 비 온 뒤, 해마다 되풀이, 폭염)의 정의 표를 만듦 (기상현상의 단기 매출 영향만 다룸)
+    입력: cfg 설정(settings.md weather.episode.events 기준값)
+    출력: 표 (4행) — no, situation, when(언제, 기준값 mm·℃ 포함), horizon(시간 범위), basis(근거 표시)
+    알고리즘
+    1. 강수일·강한 비·폭염 기준값을 읽음
+    2. 네 상황의 글에 기준값을 넣어 표로 만듦
+    """
     ev = get(cfg, "weather.episode.events")
     rain, strong, heat = ev["rain"]["value"], ev["rain_strong"]["value"], ev["heat"]["value"]
     return pd.DataFrame([
@@ -785,7 +1158,18 @@ def situations(cfg: dict) -> pd.DataFrame:
 
 
 def _after_event_row(r: dict, event: str) -> tuple:
-    """상황 2(비 온 뒤)와 4(폭염)의 정책 한 줄: 그 이상기상의 자격, 쿠폰 근거 등급, 순피해로 고른다 (두 상황이 같은 규칙)."""
+    """
+    상황 2(비 온 뒤)·4(폭염)의 정책 한 줄을 고름 (두 상황이 같은 규칙)
+    입력: r 14 노트북 cells 표의 한 행 (지역 × 업종, + strong_pct·strong_lo·strong_hi %) / event "rain" 또는 "heat"
+    출력: 튜플 (status, policy, numbers, basis, short) — 글 5개
+    알고리즘
+    1. event에 맞는 효과(%)·구간·자격·쿠폰 적용·하루 순피해(원)·하반기 순피해(원)를 고르고 수치 글을 만듦 (강수면 강한 비 효과도)
+    2. 자격 없음: 구간 하한 > 0이면 "매출 지원 아님"(매출이 늘어남), 아니면 "해당 없음"
+    3. 등급 X: "권하지 않음"
+    4. 등급 A·B인데 쿠폰 적용 아님: "지원 불필요"(손실이 다음 날 되돌아옴)
+    5. 쿠폰 적용: "적용", 하루·하반기 순피해와 감쇄율 p로 메우는 금액을 적음
+    6. 나머지: "쿠폰 근거 없음", 대신 1유형이면 3번 유동성 지원, 아니면 비는 1번 예방·폭염은 예보 안내
+    """
     if event == "rain":
         label, period, effect, lo, hi = "강수일", "강수 기간", r["rain_pct"], r["rain_lo"], r["rain_hi"]
         eligible, coupon, net_day, net_half = r["eligible_rain"], r["coupon_rain"], r["net_loss_day"], r["net_expected_rain"]
@@ -816,8 +1200,18 @@ def _after_event_row(r: dict, event: str) -> tuple:
 
 
 def policy_rows(cfg: dict, r: dict) -> list:
-    """지역 × 업종 한 칸의 상황별 정책 (상황 1~4). r = 14 노트북 cells 표의 한 행 + strong_pct·strong_lo·strong_hi.
-    상황 1·2는 강수일, 상황 4는 폭염일의 자격·순피해를 쓰고, 상황 3은 둘을 합친 순기대피해와 4유형을 쓴다."""
+    """
+    지역 × 업종 한 칸의 상황 1~4 정책 행을 만듦
+    입력: cfg 설정(settings.md support.prevention) / r 14 노트북 cells 표의 한 행 (지역 × 업종, + strong_pct·strong_lo·strong_hi %)
+    출력: list (dict 4개) — region, industry, ksic_group, type, eligible, no(1~4), status, policy, numbers, basis, short
+    알고리즘
+    1. 상황 1(비 예보): 강수 자격이 없으면 해당 없음 / 순피해 비율이 weak_net_ratio보다 작으면 안내만 / 아니면 예보 안내 + 업종 예방 수단(배달·온라인·예약 조정)
+    2. 상황 2(비 온 뒤): _after_event_row(rain)
+    3. 상황 3(해마다 되풀이, 비 + 폭염 순기대피해): 자격 있으면 유형별 장기 대응(1·2 적용, 3 상시 안전망, 4 지켜보기)
+       / 자격 없고 1·3유형이면 상시 안전망 / 나머지 해당 없음
+    4. 상황 4(폭염): _after_event_row(heat)
+    5. 네 줄에 칸 정보와 번호를 붙임
+    """
     prev = get(cfg, "support.prevention")
     ch = prev["channels"].get(str(r["ksic_group"]), "none")
     weak = r["net_ratio_used"] < prev["weak_net_ratio"]
@@ -863,7 +1257,14 @@ def policy_rows(cfg: dict, r: dict) -> list:
 
 
 def policy_playbook(cfg: dict, cells: pd.DataFrame) -> pd.DataFrame:
-    """지역 × 업종 × 상황(1~4)의 정책표 (긴 표)."""
+    """
+    모든 칸의 상황별 정책표(긴 표)를 만듦
+    입력: cfg 설정(settings.md) / cells 지역 × 업종 표 (26행)
+    출력: 표 (지역 × 업종 × 상황 = 26 × 4행) — policy_rows 열 + situation, when
+    알고리즘
+    1. 칸마다 policy_rows로 네 줄을 만들어 이음
+    2. 상황 번호로 상황 이름과 "언제"를 붙임
+    """
     sit = situations(cfg).set_index("no")
     rows = [x for r in cells.to_dict("records") for x in policy_rows(cfg, r)]
     pb = pd.DataFrame(rows)
@@ -873,7 +1274,17 @@ def policy_playbook(cfg: dict, cells: pd.DataFrame) -> pd.DataFrame:
 
 
 def region_policy_summary(cells: pd.DataFrame, region_eff: pd.DataFrame) -> dict:
-    """지역마다 정책의 방향 (문장 목록)."""
+    """
+    지역마다 정책 방향 문장 목록을 만듦
+    입력: cells 지역 × 업종 표 (26행) / region_eff 지역 효과 표 (지역 × 항, region_effects 결과, %)
+    출력: dict {지역: [문장]}
+    알고리즘
+    1. 지역 전체 강수일·폭염일 효과(구간)
+    2. 비·폭염 피해가 확인된 업종 수와 하반기 순기대피해 합계(원)
+    3. 1유형·2유형 업종 이름 (순기대피해 큰 순)
+    4. 소비쿠폰: 수도권이면 쿠폰보다 유동성 지원·예방이 중심, 비수도권이면 메우는 금액과 함께 한시 쿠폰이 맞는 지역
+    5. 폭염: 피해 업종이 있으면 업종과 금액, 없으면 매출 지원 없음; 아침 매출 참고 글을 덧붙임
+    """
     out = {}
     for region, g in cells.groupby("region"):
         re_ = region_eff.set_index(["region", "term"])
@@ -911,15 +1322,25 @@ def region_policy_summary(cells: pd.DataFrame, region_eff: pd.DataFrame) -> dict
 
 
 def playbook_markdown(cfg: dict, pb: pd.DataFrame, cells: pd.DataFrame, summary: dict, markets: pd.DataFrame) -> str:
-    """상황별 정책표를 사람이 읽는 문서(Markdown)로."""
+    """
+    상황별 정책표를 사람이 읽는 Markdown 문서로 만듦
+    입력: cfg 설정(settings.md) / pb 정책표 (지역 × 업종 × 상황, policy_playbook 결과) / cells 지역 × 업종 표 (26행)
+        / summary 지역별 문장 (region_policy_summary 결과) / markets 상권 카드 표 (상권 행, p_type1·stability 등)
+    출력: 글 (Markdown 한 문서)
+    알고리즘
+    1. 머리말: 근거 표시, 범위, 상황 네 가지 표, 쿠폰 상쇄율 설명
+    2. 지역마다 방향 문장, 한눈에 보기 표(자격 있는 칸 유형 순, 그 안은 순기대피해 큰 순), 업종별 상황 1~4 자세히 (471은 큰 매장 주의)
+    3. 상권 표 (지역, 1유형 확률 큰 순)
+    4. 쓰지 않는 것 목록
+    """
     sit = situations(cfg)
     order_type = {1: 0, 2: 1, 3: 2, 4: 3}
     L = ["# 지역 × 업종 상황별 정책표", "",
          "14 노트북(지원 대상과 대응)의 결과로 만든 표입니다. 지역 × 업종마다 **어떤 상황에서 어떤 정책을 쓰는가**를 적습니다. "
          "금액은 모두 신한카드 결제 기준이고, 모든 결과는 탐색적입니다.", "",
          "근거 표시: [우리 자료] 공식 데이터셋으로 계산, [문헌 인용] 한국은행 BOK 이슈노트 ①~⑥의 값·문장, [문헌 적용] 문헌 값을 우리 지역·업종에 옮겨 계산, "
-         "[추론] 자료로 확인하지 않은 판단, [제안] 우리가 제안하는 대응. 문헌의 쪽수는 `docs/support/문헌_근거_대조표.md`.", "",
-         "범위: 기상현상이 매출에 주는 **단기 영향**만 다룹니다. 극한기상이 물가(원가)를 올리는 경로는 2026-10-15에 지원 범위에서 뺐습니다.", "",
+         "[추론] 자료로 확인하지 않은 판단, [제안] 우리가 제안하는 대응.", "",
+         "범위: 기상현상이 매출에 주는 **단기 영향**만 다룹니다. 극한기상이 물가(원가)를 올리는 경로는 지원 범위에서 뺐습니다.", "",
          "## 상황 네 가지", "", "| 번호 | 상황 | 언제 | 시간 범위 | 근거 |", "|---|---|---|---|---|"]
     for s in sit.to_dict("records"):
         L.append(f"| {s['no']} | {s['situation']} | {s['when']} | {s['horizon']} | {s['basis']} |")
@@ -956,23 +1377,32 @@ def playbook_markdown(cfg: dict, pb: pd.DataFrame, cells: pd.DataFrame, summary:
         L.append(f"| {r['market_id']} | {r['dong']} | {won(r['expected'])} | {r['exp_rate']:.2%} | {int(r['n_store'])} | {cr} | {int(r['type'])} | {r['p_type1']:.0%} | {r['stability']} | {r['top_industries']} |")
     L += ["", "## 쓰지 않는 것", "",
           "- ①의 −7%를 빌린 폭염 시나리오 B: 14 노트북 부록(10절)에만 둡니다. 본문의 폭염 피해는 우리 모형(HGAM)의 값입니다.",
-          "- 물가(원가) 경로: 극한기상이 식재료·운영비·인건비를 올리는 경로(③)는 기상현상의 단기 매출 영향이 아니고 우리 자료로 확인하지 않아 지원 범위에서 뺐습니다(2026-10-15).",
+          "- 물가(원가) 경로: 극한기상이 식재료·운영비·인건비를 올리는 경로(③)는 기상현상의 단기 매출 영향이 아니고 우리 자료로 확인하지 않아 지원 범위에서 뺐습니다.",
           "- 분석 업종(공통 업종 13개) 밖의 업종 묶음(452·453·473·475·551·752·861·902·952·969, 상권 추정 제외 업종)은 판정하지 않습니다. "
-          "473·475·551·952는 하루 매출이 크게 흔들려 2026-10-23에 분석에서 뺀 업종입니다.", ""]
+          "473·475·551·952는 하루 매출이 크게 흔들려 분석에서 뺀 업종입니다.", ""]
     return "\n".join(L)
 
 
 # ==============================================================================================================
-# 10. 예산 배분: 지역(시·구) → 행정동 → 상권 조각 (2026-10-15, 노트북 15)
+# 10. 예산 배분: 지역(시·구) → 행정동 → 상권 조각 (노트북 15)
 #   몫 = 필요액 ÷ 지역 필요액 합. 필요액 N_u = Σ 묶음 b (단위 u의 추정 매출_b × 순기대피해율_b)
-#   추정 매출: 지역 → 행정동은 세세분류 점포 무게와 유동인구 변환(analysis.dong_composition), 행정동 → 상권 조각은 같은 점포 무게 (2026-10-23. 그전에는 α)
+#   추정 매출: 지역 → 행정동은 세세분류 점포 무게와 유동인구 변환(analysis.dong_composition), 행정동 → 상권 조각은 같은 점포 무게
 # ==============================================================================================================
 def budget_pieces(cfg: dict, dong_mk: pd.DataFrame, dong_ms: pd.DataFrame, markets: pd.DataFrame, mstores: pd.DataFrame
                   ) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """행정동 안의 상권 조각(상권 경계 ∩ 행정동 경계)과 행정동마다 "상권 밖" 조각.
-    점포는 배정으로 조각에 넣는다: 행정동은 점포의 행정동코드(dong_units), 상권은 상권 점포 표(market_stores). 상권에 들지 않으면 "상권 밖".
-    유동인구 격자점은 경계로 넣는다(조각 경계 = 상권 ∩ 행정동, 상권 밖 = 행정동 − 그 지역 모든 상권).
-    반환: (조각: piece_id, region, dong_id, dong_name, market_id, geometry_wkt / 점포: 상가업소번호, piece_id, dong_id, market_id)"""
+    """
+    행정동 안의 상권 조각(상권 경계 ∩ 행정동 경계)과 행정동마다 "상권 밖" 조각을 만들고 점포를 조각에 넣음
+    입력: cfg 설정(settings.md market_area.main_snapshot, support.budget.outside_label)
+        / dong_mk 행정동 경계 표 (market_id = 행정동 id, region, name, geometry_wkt) / dong_ms 점포 → 행정동 배정 표 (상가업소번호, market_id = 행정동 id)
+        / markets 상권 경계 표 (snapshot, market_id, region, geometry_wkt) / mstores 상권 점포 표 (snapshot, 상가업소번호, market_id)
+    출력: 튜플 (조각 표: 조각 행 — piece_id, region, dong_id, dong_name, market_id, geometry_wkt
+        / 점포 표: 점포 행 — 상가업소번호, piece_id, dong_id, market_id)
+    알고리즘
+    1. 기준 시점의 상권과 상권 점포만 남김
+    2. 점포에 행정동(dong_ms, 행정동코드)과 상권(mstores)을 붙이고, 상권이 없으면 "상권 밖", piece_id = 행정동|상권
+    3. 지역마다 행정동 경계 ∩ 상권 경계(넓이 > 0)를 상권 조각으로, 행정동 − 그 지역 모든 상권 합집합을 "상권 밖" 조각으로 (유동인구 격자점은 이 경계로 넣음)
+    4. 점포는 있는데 경계가 겹치지 않는 조각(단순화한 행정동 경계 때문)은 빈 경계로 더함 (유동인구 0, 점포 비중은 그대로)
+    """
     from shapely import wkt
     from shapely.geometry import Polygon
     from shapely.ops import unary_union
@@ -1010,9 +1440,17 @@ def budget_pieces(cfg: dict, dong_mk: pd.DataFrame, dong_ms: pd.DataFrame, marke
 
 def piece_composition(cfg: dict, dong_comp: pd.DataFrame, store_bundles: pd.DataFrame, dong_stores: pd.DataFrame,
                       market_stores: pd.DataFrame) -> pd.DataFrame:
-    """행정동 × 묶음 추정 매출(dong_comp: market_id = 행정동, region, bundle, est_sales)을 그 행정동의 조각으로 나눈다.
-    조각의 몫 = 같은 세세분류 무게로 센 점포 점수의 비중 (analysis.piece_bundle_shares. 행정동 안에는 정답이 없어 유동인구 변환은 쓰지 않음).
-    반환: piece_id, dong_id, region, bundle, n_store, share(행정동 안 몫), est_sales"""
+    """
+    행정동 × 묶음 추정 매출을 그 행정동의 조각으로 나눔
+    입력: cfg 설정(settings.md) / dong_comp 행정동 × 묶음 표 (market_id = 행정동, region, bundle, est_sales 원) / store_bundles 점포 × 묶음 표
+        / dong_stores 점포 → 행정동 배정 표 / market_stores 상권 점포 표
+    출력: 표 (조각 × 묶음, 몫 > 0만) — piece_id, dong_id, region, bundle, n_store, share(행정동 안 몫 0~1), est_sales(원)
+    알고리즘
+    1. 상권 밖 이름이 support.budget과 allocation 절에서 같은지 확인
+    2. analysis.piece_bundle_shares로 같은 세세분류 무게로 센 점포 점수의 행정동 안 몫을 냄 (행정동 안에는 정답이 없어 유동인구 변환은 안 씀)
+    3. 매출이 있는 행정동 × 묶음에 붙여 조각 매출 = 행정동 매출 × 몫
+    4. 묶음마다 조각 합이 행정동 값과 같은지 확인
+    """
     assert get(cfg, "support.budget.outside_label") == get(cfg, "allocation.gangnam_chuncheon")["outside_label"], "상권 밖 이름이 두 절에서 다르다"
     pieces = analysis.piece_bundle_shares(cfg, store_bundles, dong_stores, market_stores)
     dc = dong_comp[dong_comp["est_sales"].gt(0)].rename(columns={"market_id": "dong_id"})[["dong_id", "region", "bundle", "est_sales"]]
@@ -1028,7 +1466,13 @@ def piece_composition(cfg: dict, dong_comp: pd.DataFrame, store_bundles: pd.Data
 
 
 def budget_rates(cells: pd.DataFrame) -> pd.DataFrame:
-    """배정에 쓰는 업종 순기대피해율: 자격이 있는 지역 × 업종만, 아니면 0."""
+    """
+    배정에 쓰는 지역 × 업종 순기대피해율을 냄
+    입력: cells 지역 × 업종 표 (26행, net_rate 0~1, eligible)
+    출력: 표 (26행) — region, ksic_group, rate (자격이 없으면 0)
+    알고리즘
+    1. 자격이 있으면 net_rate, 없으면 0
+    """
     r = cells[["region", "ksic_group", "net_rate", "eligible"]].copy()
     r["ksic_group"] = r["ksic_group"].astype(str)
     r["rate"] = np.where(r["eligible"], r["net_rate"], 0.0)
@@ -1036,7 +1480,16 @@ def budget_rates(cells: pd.DataFrame) -> pd.DataFrame:
 
 
 def budget_allocate(cfg: dict, piece_comp: pd.DataFrame, rates: pd.DataFrame, weight: pd.Series | None = None) -> pd.DataFrame:
-    """조각 × 묶음의 필요액과 배정액. weight: dong_id → 필요액에 곱하는 가중(민감도). 반환: piece_comp + ksic_group, rate, need, budget."""
+    """
+    조각 × 묶음의 필요액과 배정액을 냄
+    입력: cfg 설정(settings.md support.budget.total_won) / piece_comp 조각 × 묶음 표 (est_sales 원) / rates 지역 × 업종 순기대피해율 표 (26행)
+        / weight 행정동 id → 필요액에 곱하는 가중 (민감도, 없으면 가중 없음)
+    출력: 표 (piece_comp와 같은 행) — piece_comp 열 + ksic_group, rate, need(필요액, 원), budget(배정액, 원)
+    알고리즘
+    1. 묶음에서 ksic_group을 뽑아 rate를 붙임 (없으면 0)
+    2. 필요액 = 추정 매출 × rate, weight가 있으면 행정동 가중을 곱함 (가중이 없는 행정동은 1)
+    3. 배정액 = 지역 예산 B × 필요액 ÷ 지역 필요액 합
+    """
     B = get(cfg, "support.budget.total_won")
     pc = piece_comp.copy()
     pc["ksic_group"] = analysis.bundle_ksic(pc["bundle"])
@@ -1049,7 +1502,14 @@ def budget_allocate(cfg: dict, piece_comp: pd.DataFrame, rates: pd.DataFrame, we
 
 
 def budget_units(alloc: pd.DataFrame, level: str) -> pd.DataFrame:
-    """배정을 단위로 모은다. level = "dong" (행정동) 또는 "piece" (상권 조각과 상권 밖)."""
+    """
+    배정을 행정동 또는 상권 조각 단위로 모음
+    입력: alloc 조각 × 묶음 배정 표 (budget_allocate 결과, 원) / level "dong"(행정동) 또는 "piece"(상권 조각과 상권 밖)
+    출력: 표 (행정동 또는 조각 행) — region, dong_id(, piece_id), est_sales·need·budget(원 합), share(지역 안 배정 몫 0~1)
+    알고리즘
+    1. level에 따라 지역·행정동(·조각)으로 묶어 합함
+    2. 지역 안 배정 몫을 냄
+    """
     key = ["region", "dong_id"] if level == "dong" else ["region", "dong_id", "piece_id"]
     u = alloc.groupby(key, as_index=False).agg(est_sales=("est_sales", "sum"), need=("need", "sum"), budget=("budget", "sum"))
     u["share"] = u["budget"] / u.groupby("region")["budget"].transform("sum")
@@ -1057,9 +1517,18 @@ def budget_units(alloc: pd.DataFrame, level: str) -> pd.DataFrame:
 
 
 def budget_draws(cfg: dict, piece_comp: pd.DataFrame, rate_draws: pd.DataFrame, noise: pd.DataFrame) -> pd.DataFrame:
-    """배정액의 불확실성. 추출마다 (1) 업종 순기대피해율은 효과 추출값 하나, (2) 행정동 × 묶음 추정 매출에 경기 배분 오차
-    (행정동 × 업종의 실제 ÷ 배분, 같은 업종에서 복원추출)를 곱하고, (3) 행정동 안 조각 몫에도 같은 분포의 오차를 곱해 행정동 안에서 다시 맞춘다.
-    rate_draws: draw, region, ksic_group, rate. 반환: draw, region, dong_id, piece_id, budget"""
+    """
+    배정액의 불확실성을 보려고 추출마다 배정액을 다시 냄
+    입력: cfg 설정(settings.md support.budget) / piece_comp 조각 × 묶음 표 (share 0~1, est_sales 원) / rate_draws 추출값 표 (추출 × 지역 × 업종, rate 0~1)
+        / noise 경기 행정동 × 업종 배분 오차 표 (allocation_noise 결과, log_ratio)
+    출력: 표 (추출 × 조각, support.budget.n_draws번) — draw, region, dong_id, piece_id, budget(원)
+    알고리즘
+    1. 업종마다 배분 오차 배율 exp(log_ratio) 모음을 만듦 (그 업종 값이 없으면 전체 모음)
+    2. 추출 b마다 효과 추출값 하나를 차례로 고름 (b를 추출값 수로 나눈 나머지)
+    3. 행정동 × 묶음 추정 매출에 업종 배율을 복원추출해 곱함
+    4. 조각 몫에도 같은 분포의 배율을 곱하고 행정동 × 묶음 안에서 합이 1이 되게 다시 맞춤
+    5. 필요액 = 매출 × rate, 배정액 = 지역 예산 × 필요액 ÷ 지역 필요액 합, 조각마다 합함
+    """
     p = get(cfg, "support.budget")
     rng = np.random.default_rng(p["seed"])
     pc = piece_comp.copy()
@@ -1073,7 +1542,13 @@ def budget_draws(cfg: dict, piece_comp: pd.DataFrame, rate_draws: pd.DataFrame, 
     key = pd.MultiIndex.from_frame(pc[["region", "ksic_group"]])
     out = []
     def sample(groups: pd.Series) -> np.ndarray:
-        """업종마다 경기 오차에서 복원추출 (줄 수만큼)."""
+        """
+        줄마다 그 업종의 경기 배분 오차 배율을 복원추출함
+        입력: groups 업종 열 (줄마다 KSIC 소분류)
+        출력: 배열 (줄 수,) — 배율 exp(log_ratio)
+        알고리즘
+        1. 업종마다 그 업종 배율 모음(없으면 전체 모음)에서 줄 수만큼 복원추출해 그 자리에 넣음
+        """
         out_ = np.empty(len(groups))
         for g, idx in groups.groupby(groups).indices.items():
             out_[idx] = rng.choice(ratio_by_g.get(g, pooled), size=len(idx))
@@ -1094,6 +1569,14 @@ def budget_draws(cfg: dict, piece_comp: pd.DataFrame, rate_draws: pd.DataFrame, 
 
 
 def budget_intervals(draws: pd.DataFrame, level: str, q: tuple) -> pd.DataFrame:
+    """
+    추출값으로 단위마다 배정액 구간을 냄
+    입력: draws 추출 × 조각 배정 표 (budget_draws 결과, 원) / level "dong"(행정동) 또는 "piece"(조각) / q 하한·상한 백분위 (예: [5, 95])
+    출력: 표 (행정동 또는 조각 행) — region, dong_id(, piece_id), budget_lo, budget_hi (원)
+    알고리즘
+    1. 추출마다 단위 배정액을 합함
+    2. 단위마다 q 분위 두 개를 냄
+    """
     key = ["region", "dong_id"] if level == "dong" else ["region", "dong_id", "piece_id"]
     s = draws.groupby(key + ["draw"])["budget"].sum()
     return s.groupby(level=key).quantile([q[0] / 100, q[1] / 100]).unstack().set_axis(["budget_lo", "budget_hi"], axis=1).reset_index()
@@ -1103,8 +1586,15 @@ ALGORITHM = "알고리즘(새 배분)"
 
 
 def gyeonggi_dong_shares() -> pd.DataFrame:
-    """경기 8개 시의 행정동 × 업종 몫: 새 배분 규칙의 시험(그 시를 빼고 배운 규칙, 고른 방식)이 2025년 7~12월 매달 22일~말일에 나눈 값의 합 ÷ 시 합.
-    반환: city, dong, g, share."""
+    """
+    경기 8개 시의 행정동 × 업종 배분 몫을 냄 (배분 규칙의 시험)
+    입력: 없음
+    출력: 표 (경기 행정동 × 업종) — city, dong, g, share (시 × 업종 안 몫 0~1)
+    알고리즘
+    1. 시험 예측 표에서 "고른 방식"(그 시를 빼고 배운 규칙)만 남김
+    2. 2025년 7~12월 매달 22일~말일 예측을 행정동 × 업종마다 합함
+    3. 시 × 업종 합으로 나눔
+    """
     test = pd.read_parquet(analysis.allocation_result(analysis.LEARN_DIR, "시험_예측.parquet"))
     chosen = test[test["method"].eq("고른 방식")].groupby(["city", "dong", "g"], as_index=False)["prediction"].sum()
     chosen["share"] = chosen["prediction"] / chosen.groupby(["city", "g"])["prediction"].transform("sum")
@@ -1112,12 +1602,20 @@ def gyeonggi_dong_shares() -> pd.DataFrame:
 
 
 def budget_backtest(cfg: dict, table: pd.DataFrame, alloc_sales: pd.DataFrame, alloc_stores: pd.DataFrame, alloc_days: pd.DataFrame) -> dict:
-    """경기 검증 (support.budget.backtest, 결과를 보기 전에 정함). 행정동 배정 몫과 시험 해 실제 강수일 손실 몫의 겹침.
-    - 업종 피해율: 학습 해 HGAM의 시 × 업종 강수일 효과(gyeonggi_predicted_effects), 손실 쪽만 (−효과, 0보다 작으면 0)
-    - 행정동 추정 매출: 학습 해 시 × 업종 매출을 새 배분 규칙의 행정동 몫으로 나눔 (gyeonggi_dong_shares: 그 시를 빼고 배운 규칙이 2025년에 나눈 몫.
-      2025년의 점포·유동인구를 쓰므로 시험 해의 정보가 조금 들어 있다. 2026-10-23 전에는 α)
-    - 실제 손실: 시험 해 행정동 강수일 매출과 평상시 기준의 차이(observed_event_rate), 0보다 작으면 0
-    방법: 알고리즘(새 배분), 알고리즘(점포 비중만), 균등, 점포 수 비례, 학습 해 실제 매출 비례(참고), HGAM × 학습 해 실제 업종 매출(참고: 배분 오차가 없을 때)"""
+    """
+    경기에서 행정동 배정 몫이 시험 해 실제 강수일 손실 몫과 얼마나 겹치는지 방법별로 잼
+    입력: cfg 설정(settings.md support.budget.backtest) / table 팀 공유 표 / alloc_sales 경기 시 × 행정동 × 업종 × 날 매출 표 (amt 원)
+        / alloc_stores 경기 시 × 행정동 × 업종 점포 수 표 (stores) / alloc_days 경기 시 × 날 표 (month, offday, normal, rain)
+    출력: dict {"city": 시별 겹침 표 (8개 시 행, 방법 열), "mean": 방법별 8개 시 평균 겹침 (0~1), "dong": 시 × 행정동 몫 표 (actual_share와 방법별 몫)}
+    알고리즘
+    1. 업종 피해율 = 학습 해 HGAM의 시 × 업종 강수일 효과(gyeonggi_predicted_effects)의 손실 쪽 (−효과, 0보다 작으면 0)
+    2. 시마다 학습 해 행정동 × 업종 매출과 점포 수 표, 시 매출 비중이 min_dong_sales_share 이상인 행정동만 비교
+    3. 방법별 행정동 값: 알고리즘(새 배분) = 배분 몫 × 시 업종 매출 × 피해율, 알고리즘(점포 비중만) = 점포 비중 × 시 업종 매출 × 피해율,
+       균등, 점포 수 비례, 학습 해 실제 매출 비례(참고), HGAM × 학습 해 실제 업종 매출(참고: 배분 오차가 없을 때)
+    4. 배분 몫(gyeonggi_dong_shares)은 2025년의 점포·유동인구로 나눈 것이라 시험 해의 정보가 조금 들어 있음
+    5. 실제 손실 = 시험 해 행정동 강수일 평상시 기준 − 실제 매출(observed_event_rate), 0보다 작으면 0, 몫으로 바꿈
+    6. 겹침 = Σ 행정동 min(방법 몫, 실제 손실 몫) (1이면 완전히 같음)
+    """
     p = get(cfg, "support.budget.backtest")
     pred = gyeonggi_predicted_effects(cfg, table)
     pred["rate"] = np.clip(-np.expm1(pred["log_rain"]), 0, None)
@@ -1167,7 +1665,15 @@ def budget_backtest(cfg: dict, table: pd.DataFrame, alloc_sales: pd.DataFrame, a
 
 
 def budget_tool(cells: pd.DataFrame) -> pd.Series:
-    """지역 × 업종에 배정한 돈을 어떤 정책으로 쓰는가 (14 노트북 11절 정책표의 2·3번 상황을 짧게). index = (region, ksic_group)."""
+    """
+    지역 × 업종에 배정한 돈을 쓰는 정책 이름을 짧게 정함 (14 노트북 11절 정책표의 2·3번 상황을 짧게)
+    입력: cells 지역 × 업종 표 (26행, eligible, coupon_applies, type)
+    출력: Series (index = (region, ksic_group)) — 정책 글 (예: "소비쿠폰 + 유동성 지원", 없으면 "—")
+    알고리즘
+    1. 자격이 있고 쿠폰 적용이면 소비쿠폰
+    2. 자격이 있으면 유형별 정책(1 유동성 지원, 2 예방 투자, 3 상시 안전망, 4 예보 안내)을 더함, 단 3·4유형은 소비쿠폰이 이미 있으면 더하지 않음
+    3. " + "로 이음
+    """
     out = {}
     for r in cells.to_dict("records"):
         tools = []
@@ -1180,7 +1686,19 @@ def budget_tool(cells: pd.DataFrame) -> pd.Series:
 
 
 def budget_tables(cfg: dict, alloc: pd.DataFrame, alloc_w: pd.DataFrame, draws: pd.DataFrame, pieces: pd.DataFrame, cells: pd.DataFrame) -> dict:
-    """행정동 표와 상권 조각 표. alloc_w = 회복력 가중 민감도의 배정."""
+    """
+    예산 배분의 행정동 표와 상권 조각 표를 만듦
+    입력: cfg 설정(settings.md support.budget) / alloc 조각 × 묶음 배정 표 (원) / alloc_w 회복력 가중 민감도의 배정 표 (원)
+        / draws 추출 × 조각 배정 표 (budget_draws 결과) / pieces 조각 표 (budget_pieces 결과) / cells 지역 × 업종 표 (26행)
+    출력: dict {"dong": 행정동 표 (budget·budget_lo·budget_hi·budget_resilience 원, share, outside_share, top_industries),
+        "piece": 조각 표 (budget·구간 원, market_id, share_of_dong), "dong_industry": 행정동 × 업종 배정 표 (budget 원, industry, tool)}
+    알고리즘
+    1. 행정동 단위 배정에 구간, 행정동 이름, 회복력 가중 배정액을 붙임
+    2. 조각 단위 배정에 구간, 이름, 상권 id, 행정동 안 몫을 붙이고, 행정동마다 상권 밖 몫을 냄
+    3. 행정동 × 업종 배정(0 초과)에 업종 이름과 정책(budget_tool)을 붙임
+    4. 행정동마다 배정 상위 3개 업종을 "업종 금액(정책)" 글로 붙임
+    5. 행정동은 지역·배정액 큰 순, 조각은 지역·행정동·배정액 큰 순으로 정렬
+    """
     outside = get(cfg, "support.budget.outside_label")
     q = get(cfg, "support.budget.interval")
     names = pieces.drop_duplicates("dong_id").set_index("dong_id")["dong_name"]
@@ -1207,7 +1725,16 @@ def budget_tables(cfg: dict, alloc: pd.DataFrame, alloc_w: pd.DataFrame, draws: 
 
 
 def budget_markdown(cfg: dict, tables: dict, bt: dict, markets_v: pd.DataFrame) -> str:
-    """예산 배분 문서."""
+    """
+    예산 배분 문서(Markdown)를 만듦
+    입력: cfg 설정(settings.md support.budget) / tables budget_tables 결과 / bt budget_backtest 결과 / markets_v 상권 카드 표 (market_id, type, stability)
+    출력: 글 (Markdown 한 문서)
+    알고리즘
+    1. 머리말과 방법(배정 식, 추정 매출, 순기대피해율, 상권 조각, 구간, 민감도, 정책), 읽을 때 주의
+    2. 경기 검증: 방법별 평균 겹침 표, 알고리즘이 점포 수 비례보다 크면 "쓸모 있음" 아니면 "쓸모를 보이지 못함", 균등·참고 방법과의 차이
+    3. 지역마다 필요액 합, 상권 밖 몫, 매출 비례와의 겹침, 상위 행정동 5개, 행정동 표, 배정액 > 0인 상권 조각 표(상권 유형·안정성)
+    4. 한계 목록
+    """
     p = get(cfg, "support.budget")
     B = p["total_won"]
     q = p["interval"]
@@ -1223,7 +1750,7 @@ def budget_markdown(cfg: dict, tables: dict, bt: dict, markets_v: pd.DataFrame) 
          "  - S_{u,b}: 단위 u의 업종 묶음 b 추정 매출(7~12월). 지역 → 행정동은 세세분류 점포 무게와 유동인구 변환으로, "
          "행정동 → 상권 조각은 같은 점포 무게로 나눔 (무게와 변환은 경기 8개 시의 행정동 실제 매출로 업종마다 배움)",
          "  - r_b: HGAM의 순기대피해율(강수일과 폭염일의 하반기 순기대피해 합 ÷ 184일 매출). 효과의 95% 구간이 0을 포함하는 쪽(비 또는 폭염)은 0",
-         "- 상권 조각 = 상권 경계 ∩ 행정동 경계. 상권에 들지 않는 점포의 몫은 행정동의 \"상권 밖\"으로 남깁니다(태윤 결정).",
+         "- 상권 조각 = 상권 경계 ∩ 행정동 경계. 상권에 들지 않는 점포의 몫은 행정동의 \"상권 밖\"으로 남깁니다.",
          f"- 구간: 효과 추출값 × 경기 배분 오차로 {p['n_draws']}번 다시 낸 배정액의 {q[0]}~{q[1]}%.",
          "- 민감도: 필요액 × (1 + 행정동 회복력 부족 지수 0~1). 점포당 매출이 낮고 폐업률이 높은 행정동에 최대 2배 가중.",
          "- 업종별 정책은 14 노트북 11절 정책표: 소비쿠폰(근거 A·B이고 순피해가 있는 업종), 유동성 지원(1유형), 예방 투자(2유형) 등.", "",

@@ -27,6 +27,18 @@ import preprocess as pp  # noqa: E402  (전처리 단계 8의 읽는 함수를 �
 
 
 def main():
+    """
+    공식 데이터셋 12번(경기 카드소비) 원자료에서 행정동 × 업종 매출을 달·날 단위로 만들어 저장함
+    입력: 없음 (명령줄 --limit 앞에서 읽을 월별 zip 수, 0 = 전체 / settings.md의 경로·검증 시·주 분석 기간)
+    출력: 없음(파일 저장: 경기_행정동_요약/ 의 card_dong_ind_month.parquet 시 × 달 × 행정동 × 업종의 금액(원)·건수·결제가 있던 날 수,
+      card_dong_ind_day.parquet 검증 시 × 주 분석 기간 날 × 행정동 × 업종의 금액(원)·건수·원자료 행 수)
+    알고리즘
+    1. 바깥 zip의 파일목록.csv 순서대로 월별 zip을 열고, 그 안의 csv를 전처리 단계 8의 읽는 함수(preprocess._gg_read_one)로 하나씩 읽음
+    2. 파일 이름에서 달과 시를 꺼냄 (달이 없으면 zip 이름의 6자리)
+    3. 행정동 × 업종으로 금액·건수 합과 결제가 있던 날 수를 모아 달 표에 쌓음
+    4. 배분 검증 시의 주 분석 기간이면 날 × 행정동 × 업종으로 금액·건수 합과 행 수를 모아 날 표에 바로 씀
+    5. 전체를 읽었으면 원자료 행 수와 금액 합이 전처리 점검표(gg_file_checks)와 같은지 확인함
+    """
     ap = argparse.ArgumentParser()
     ap.add_argument("--limit", type=int, default=0, help="월별 zip을 앞에서 몇 개만 읽을지 (0 = 전체)")
     a = ap.parse_args()

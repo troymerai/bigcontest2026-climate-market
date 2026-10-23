@@ -5,14 +5,14 @@
 
 - 한 행 = 지역 × 공통 업종 × 날. 강남·춘천(대회 제공 카드 데이터)과 경기 8개 시(경기도 시군 민간데이터 카드소비)를 한 파일에 넣는다.
 - 공통 업종 = 두 자료의 업종을 한국표준산업분류(KSIC) 11차 소분류로 모은 뒤, 두 자료의 범위가 맞도록 한쪽에만 있는 업종을 뺀 것
-  (2026-10-05 팀 결정 18개. 2026-10-09에 종합병원을 빼 17개: 점포 수와 유동인구로 상권에 나눌 근거가 약해서).
-  이 폴더의 표 세 개가 정한다 (settings.md는 건드리지 않는다. 실험 동안 새 값은 실험 폴더에 따로 두기로 했다):
+  (공통 업종 17개. 종합병원은 점포 수와 유동인구로 상권에 나눌 근거가 약해 뺌).
+  이 폴더의 표 세 개가 정한다 (settings.md는 건드리지 않는다):
   - common_industries.csv      공통 업종의 이름과 바탕이 되는 KSIC 소분류
   - gg_industry_ksic.csv       경기 업종 → 소분류. ksic_group이 '-'인 업종은 공통 업종에 넣지 않는다
   - gn_industry_excluded.csv   강남·춘천 카드 업종 가운데 공통 업종에 넣지 않는 것. 나머지는 settings.md card.industry_map의 소분류를 그대로 따른다
 - 연령대·성별·시간대는 행으로 나누지 않고 열로 붙인다(행으로 나누면 더할 때 같은 매출을 두 번 세기 쉽다).
 - 매출은 새로 추정하지 않고 더하기만 한다. 달력·날씨·이상기상 표시는 분석 함수(code/analysis.py)가 만드는 값이고, 그 정의값은 모두 settings.md에서 읽는다.
-- 결과: dataset/results/team_tables/ (카드 값이 들어 있어 git에 올리지 않는다. 팀 드라이브로만 나눈다)
+- 결과: dataset/results/team_tables/ (카드 값이 들어 있어 git에 올리지 않는다)
   - 지역_업종_날.csv, 지역_업종_날.parquet
   - 업종_대응표.csv: 두 자료의 원래 업종이 어느 공통 업종에 들어갔는지 (매출 비중, 넣거나 뺀 이유)
   - 열_설명.md
@@ -51,7 +51,14 @@ SLOT = {s: f"amount_slot_{s}" for s in common.get(cfg, "time_unit.slots")}      
 
 
 def hour_col(label: str) -> str:
-    """'07:00~08:59' → amount_hour_07_08, '23:00~23:59' → amount_hour_23"""
+    """
+    경기 시간대 구간 이름을 나눠 본 매출의 열 이름으로 바꿈 ('07:00~08:59' → amount_hour_07_08, '23:00~23:59' → amount_hour_23)
+    입력: label 시간대 구간 글자("시작 시각~끝 시각", settings.md gyeonggi.codes.hour의 값)
+    출력: 열 이름 글자
+    알고리즘
+    1. "~"로 나눠 앞뒤 시각의 시(두 자리)를 꺼냄
+    2. 시가 같으면 amount_hour_시, 다르면 amount_hour_시작_끝
+    """
     a, b = (t[:2] for t in label.split("~"))
     return f"amount_hour_{a}" if a == b else f"amount_hour_{a}_{b}"
 
@@ -64,7 +71,16 @@ COLS = ["date", "data", "region", "industry", "ksic_group", "amount", "cnt", "is
 
 
 def wide(d: pd.DataFrame, keys: list[str], col: str, names: dict) -> pd.DataFrame:
-    """금액을 col 값마다 한 열로 편다 (keys마다 한 행). names = {col 값: 열 이름}. 같은 열 이름으로 가는 값은 더한다."""
+    """
+    금액을 col 값마다 한 열로 폄 (keys마다 한 행)
+    입력: d 카드 매출 행 표(amount 원) / keys 한 행이 될 열 목록(예: 지역 × 업종 × 날) / col 열로 펼 열 이름(연령대·성별·시간대)
+        / names {col 값: 새 열 이름}(같은 열 이름으로 가는 값은 더함)
+    출력: 표 (keys 조합마다 한 행) — keys 열 + names의 열 이름마다 금액(원, 없는 칸 0)
+    알고리즘
+    1. col 값을 names로 열 이름으로 바꿈. 이름이 없는 값이 있으면 멈춤(assert)
+    2. keys × 열 이름으로 amount를 더해 열로 폄 (없는 칸은 0)
+    3. names 순서의 열 이름(겹치는 이름은 한 번)으로 열을 맞추고 없는 열은 0
+    """
     c = d[col].map(names)
     assert c.notna().all(), f"{col}에 이름이 없는 값이 있다: {sorted(d.loc[c.isna(), col].unique())}"
     t = d.assign(_c=c).groupby(keys + ["_c"], observed=True)["amount"].sum().unstack("_c", fill_value=0)
@@ -72,7 +88,15 @@ def wide(d: pd.DataFrame, keys: list[str], col: str, names: dict) -> pd.DataFram
 
 
 def check_split(d: pd.DataFrame, label: str):
-    """나눠 본 열을 더하면 그 행의 매출과 같아야 한다 (매출이 빈칸인 행은 나눠 본 열도 빈칸)."""
+    """
+    나눠 본 열(연령대·성별·시간대)을 더하면 그 행의 매출과 같은지 확인함
+    입력: d 지역 × 공통 업종 × 날 표(amount 원과 나눠 본 금액 열) / label 자료 이름("강남·춘천" 또는 "경기")
+    출력: 없음 (다르면 AssertionError)
+    알고리즘
+    1. 연령대·성별 묶음과, 강남·춘천이면 6시간 구간·경기면 시간대 묶음을 차례로 봄
+    2. 매출이 있는 행은 묶음 열의 합이 amount와 같은지(np.allclose) 봄
+    3. 매출이 빈칸인 행은 묶음 열도 모두 빈칸인지 봄
+    """
     ok = d["amount"].notna()
     for cols in (AGE, SEX, SLOT if label == "강남·춘천" else HOUR):
         cols = list(dict.fromkeys(cols.values()))
@@ -155,7 +179,14 @@ check_split(gn, "강남·춘천")
 
 
 def same_as(panel_: pd.DataFrame) -> bool:
-    """panel_(analysis.long_panel 결과)의 금액·건수가 gn의 같은 칸·같은 날 값과 모두 같은가."""
+    """
+    analysis.long_panel 결과의 금액·건수가 이 스크립트의 강남·춘천 표(gn)의 같은 칸·같은 날 값과 모두 같은지 봄
+    입력: panel_ analysis.long_panel 결과 표(지역 × 소분류 × 날, amount 원·cnt 건)
+    출력: 참/거짓 (bool)
+    알고리즘
+    1. 지역 × 소분류 × 날로 gn과 붙임
+    2. panel_의 모든 행이 붙고 amount·cnt가 빈 값까지 똑같으면 참
+    """
     m_ = panel_[KEYS + ["day_idx", "amount", "cnt"]].merge(gn[KEYS + ["day_idx", "amount", "cnt"]], on=KEYS + ["day_idx"], suffixes=("", "_t"))
     return len(m_) == len(panel_) and np.array_equal(m_["amount"], m_["amount_t"], equal_nan=True) and np.array_equal(m_["cnt"], m_["cnt_t"], equal_nan=True)
 
@@ -198,12 +229,28 @@ GK = ["city", "ksic_group", "date"]
 
 
 def to_common(d: pd.DataFrame) -> pd.DataFrame:
-    """경기 행에 공통 업종의 소분류를 붙이고, 공통 업종에 넣지 않은 업종의 행은 뺀다."""
+    """
+    경기 행에 공통 업종의 소분류를 붙이고 공통 업종에 넣지 않은 업종의 행은 뺌
+    입력: d 경기 카드 행 표(card_tpbuz_cd 경기 업종 코드가 있는 행)
+    출력: 표 (d와 같은 행 단위, 공통 업종 행만) — ksic_group 열 추가
+    알고리즘
+    1. 업종 코드를 경기 대응표(gg_industry_ksic.csv)로 소분류에 맞춤
+    2. 소분류가 없는 행(공통 업종에 넣지 않은 업종)을 뺌
+    """
     d = d.assign(ksic_group=d["card_tpbuz_cd"].map(MK))
     return d[d["ksic_group"].notna()]
 
 
 def gg_rows(name: str) -> pd.DataFrame:
+    """
+    경기 카드 전처리 표 하나를 주 분석 시·분석 업종·주 분석 기간의 공통 업종 행으로 읽음
+    입력: name 경기 카드 전처리 결과 이름("gg_day_city_ind_sexage" 또는 "gg_day_city_ind_hour")
+    출력: 표 (시 × 날 × 업종 × 성별·연령대, 또는 시 × 날 × 업종 × 시간대) — amount(원), ksic_group 열 추가
+    알고리즘
+    1. 주 분석 시(gyeonggi.cities.main)만 읽음
+    2. 분석 제외 업종과 주 분석 기간 밖 날을 뺌
+    3. amt를 amount로 바꾸고 to_common으로 공통 업종 행만 남김
+    """
     d = analysis.gg_card(name, filters=[("city", "in", CITIES)])
     return to_common(d[~d["card_tpbuz_cd"].isin(EXCL) & d["date"].isin(gcal["date"])].rename(columns={"amt": "amount"}))
 
@@ -329,7 +376,7 @@ t = pd.read_csv("{NAME}.csv", encoding="utf-8-sig", dtype={{"ksic_group": str}},
 - **한 행 = 지역 × 공통 업종 × 날**입니다. 지역은 강남, 춘천, 경기 8개 시({', '.join(CITIES)})이고, 업종은 모든 지역이 같은 {len(COMMON)}개를 씁니다.
 - **공통 업종**은 팀이 정한 {len(COMMON)}개입니다. 두 자료는 업종 이름과 나누는 방식이 달라서, 비슷한 업종끼리 모으고 한쪽 자료에만 있는 업종은 뺐습니다(아래 표).
 - 매출은 원래 업종의 값을 더한 것이고, 달력·날씨·이상기상 표시는 노트북 01\\~14와 같은 함수가 만든 값입니다.
-- **카드 값이 들어 있습니다. GitHub에 올리지 말고 팀 드라이브로만 나눕니다.**
+- **카드 값이 들어 있어 저장소에 올리지 않습니다.**
 - 참/거짓 열은 1/0으로 적었습니다.
 - csv를 열면 맨 위는 강남 줄입니다. 경기 줄은 {GG_LINE:,}번째 줄부터입니다. 경기에만 있는 열(`amount_hour_`로 시작하는 열, `holdout`)은 강남·춘천 줄에서 비어 있습니다.
 - 날씨 열은 오른쪽 끝 쪽에 있습니다(`tmax_day`부터 `normal_day`까지).

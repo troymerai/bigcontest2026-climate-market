@@ -1,4 +1,4 @@
-"""시 매출을 행정동에 나누는 규칙: 상원 팀원의 방식(allocation_core.py, 원본 그대로)을 업종마다·지역마다 쓰도록 감싼 것.
+"""시 매출을 행정동에 나누는 규칙: 팀원이 만든 배분 방식(allocation_core.py, 원본 그대로)을 업종마다·지역마다 쓰도록 감싼 것.
 
 경기 학습(learn_weights.py)과 강남·춘천 적용(code/analysis.py의 상권 배분)이 이 파일 하나를 쓴다.
 - 블록 = 한 시(또는 구) × 한 달. 블록 안의 행정동끼리 몫을 나눈다.
@@ -18,12 +18,27 @@ MIN_SHARE = 1e-10
 
 
 def normalize(values: np.ndarray) -> np.ndarray:
-    """합이 1이 되게 나눈다 (합이 0이면 똑같이). allocation_core.norm과 같다."""
+    """
+    값 배열을 합 1이 되게 나눔 (allocation_core.norm과 같음)
+    입력: values 값 배열 (길이 n, 점포 점수·유동인구 등)
+    출력: 배열 (길이 n, 합 1)
+    알고리즘
+    1. allocation_core.norm을 그대로 부름: 음수는 0, 합으로 나눔, 합이 0이면 모두 1/n
+    """
     return core.norm(values)
 
 
 def profiles(flow_mean: np.ndarray, hourly: np.ndarray, age_20_39: np.ndarray, age_20_59: np.ndarray) -> np.ndarray:
-    """[행정동, 유동인구 종류 10]. allocation_core.pack이 만드는 것과 같은 순서와 식이다."""
+    """
+    행정동마다 유동인구 종류 10개를 만듦 (allocation_core.pack과 같은 순서와 식)
+    입력: flow_mean 월평균 유동인구 (행정동 수,) / hourly 행정동 × 24시각 그 시각 인구 평균 / age_20_39·age_20_59 연령 유동인구 월평균 (행정동 수,)
+      (유동인구 값은 시각마다 인구의 평균, 같은 시 안의 비율로만 씀)
+    출력: 배열 (행정동 수, 10)
+    알고리즘
+    1. 0 월평균, 1 24시각 평균, 2 9~20시 평균, 3 11~14시 평균, 4 17~21시 평균, 5 8~18시 평균
+    2. 6 시각 최댓값, 7 시각 75% 분위, 8 20~39세, 9 20~59세
+    3. 열로 붙임
+    """
     return np.column_stack([
         flow_mean,
         hourly.mean(1),
@@ -39,7 +54,16 @@ def profiles(flow_mean: np.ndarray, hourly: np.ndarray, age_20_39: np.ndarray, a
 
 
 def weekday_ratio(weekday_flow: np.ndarray, flow_mean: np.ndarray, day_of_week: np.ndarray) -> np.ndarray:
-    """[날, 행정동] R = 그 요일의 행정동 유동인구 비중 ÷ 그 달의 행정동 유동인구 비중. weekday_flow는 [요일 7, 행정동]."""
+    """
+    날 × 행정동 요일 비 R(그 요일의 행정동 유동인구 비중 ÷ 그 달의 행정동 유동인구 비중)을 냄
+    입력: weekday_flow 요일 7 × 행정동 유동인구 (0 = 월요일, 그 달 그 요일의 하루 평균) / flow_mean 그 달 월평균 유동인구 (행정동 수,)
+      / day_of_week 날마다 요일 번호 (날 수,)
+    출력: 배열 (날 × 행정동), 1이면 그 요일 비중이 달 비중과 같음
+    알고리즘
+    1. 달 비중 = flow_mean의 비중
+    2. 요일마다 그 요일 비중 ÷ max(달 비중, 1e-10) → 요일 7 × 행정동
+    3. 날마다 그 요일의 줄을 골라 날 × 행정동으로 만듦
+    """
     month_share = normalize(flow_mean)
     by_weekday = np.array([normalize(row) / np.maximum(month_share, MIN_SHARE) for row in weekday_flow])
     return by_weekday[day_of_week]
@@ -47,7 +71,18 @@ def weekday_ratio(weekday_flow: np.ndarray, flow_mean: np.ndarray, day_of_week: 
 
 def block_static(city: str, month: str, store_counts: np.ndarray, coefficients: np.ndarray, flow_mean: np.ndarray, hourly: np.ndarray,
                  area: np.ndarray, age_20_39: np.ndarray, age_20_59: np.ndarray, dongs: list) -> dict:
-    """allocation_core.pack이 블록마다 만드는 정보와 같은 사전 (점포 점수 base, 점포 수 count, 면적, 유동인구 종류, 밤 인구)."""
+    """
+    한 블록(시 × 달)의 고정 정보 dict를 allocation_core.pack과 같은 모양으로 만듦
+    입력: city 시(또는 구) 이름 / month 달 ('202507') / store_counts 행정동 × 세세분류 점포 수 / coefficients 세세분류 무게 (세세분류 수,)
+      / flow_mean 월평균 유동인구 (행정동 수,) / hourly 행정동 × 24시각 유동인구 / area 행정동 면적 (m², 행정동 수,)
+      / age_20_39·age_20_59 연령 유동인구 (행정동 수,) / dongs 행정동 코드 목록
+    출력: dict — city, month(문자), base 점포 점수 (행정동 수,), count 점포 수 (행정동 수,), area (m², 1 아래는 1),
+      profiles (행정동 수, 10), night 밤 인구 (행정동 수,), dongs 문자 목록
+    알고리즘
+    1. 점포 점수 base = 점포 수 @ 무게 + 1e-8, 점포 수 count = 행 합
+    2. 면적은 1 m² 아래를 1로
+    3. 유동인구 종류 10개는 profiles로, 밤 인구는 0~5시 평균
+    """
     return {
         "city": city,
         "month": str(month),
@@ -61,8 +96,16 @@ def block_static(city: str, month: str, store_counts: np.ndarray, coefficients: 
 
 
 def daily_shares(blocks: list[tuple[dict, np.ndarray]], parameters) -> list[np.ndarray]:
-    """블록마다 [날, 행정동] 몫 (날마다 합 1). blocks = [(block_static, R[날, 행정동])].
-    allocation_core.shares에 넣는 모양(obs, lr, groups)을 만들어 부르고, 결과를 블록마다 다시 나눈다."""
+    """
+    블록마다 날 × 행정동 몫을 냄 (allocation_core.shares를 블록들에 한 번에 부름)
+    입력: blocks (block_static dict, R 날 × 행정동 요일 비) 쌍 목록 (블록 = 시 × 달)
+      / parameters 설정 11개 (allocation_core.shares, settings.md allocation.candidates)
+    출력: 몫 배열 목록 (블록마다 날 × 행정동, 날마다 합 1)
+    알고리즘
+    1. 블록마다 행정동 위치(start·end)를 붙이고, 날마다 행정동 순서로 obs, log(max(R, 1e-10))를 lr, 블록 × 날 번호를 groups로 쌓음
+    2. total은 블록 × 날 수만큼 1로 두고 allocation_core.shares를 부름 (shares는 total의 길이만 씀)
+    3. 긴 몫 배열을 블록마다 잘라 날 × 행정동으로 되돌림
+    """
     static_list, observation, log_ratio, groups = [], [], [], []
     offset, group_offset = 0, 0
     shapes = []
@@ -87,13 +130,28 @@ def daily_shares(blocks: list[tuple[dict, np.ndarray]], parameters) -> list[np.n
 
 
 def train_coefficients(blocks: list[dict], last_day: int, n_subtypes: int) -> np.ndarray:
-    """세세분류 무게: 블록들(allocation_core.pack 모양)의 1~last_day일 행정동 매출 몫을 점포 점수로 맞춘다 (allocation_core.train 그대로)."""
+    """
+    세세분류 무게를 배움 (allocation_core.train 그대로)
+    입력: blocks 블록 dict 목록 (시 × 달마다 하나: C 행정동 × 세세분류 점포 수, y 날 × 행정동 매출(원), dates)
+      / last_day 배우는 마지막 날(일) / n_subtypes 세세분류 수
+    출력: 세세분류 무게 배열 (세세분류 수,), 양수
+    알고리즘
+    1. allocation_core.K에 세세분류 수를 넣음
+    2. allocation_core.train으로 1~last_day일의 행정동 매출 몫을 점포 점수 몫으로 맞춤
+    """
     core.K = n_subtypes
     return core.train(blocks, last_day)
 
 
 def parameter_uses_hourly(parameters) -> bool:
-    """후보가 시각별 유동인구를 쓰는가 (유동인구 종류 1~7, 또는 종류 0~7에서 밤 인구를 빼는 설정)."""
+    """
+    설정이 시각별 유동인구를 쓰는지 냄
+    입력: parameters 설정 11개 (allocation_core.shares: 0번 유동인구 종류, 1번 밤 인구 빼기, 7번 beta)
+    출력: bool
+    알고리즘
+    1. beta = 0이면 유동인구를 쓰지 않으므로 False
+    2. 유동인구 종류가 1~7(시각별)이거나, 종류 0~7에서 밤 인구 빼기 > 0이면 True
+    """
     profile = int(parameters[0])
     background = float(parameters[1])
     beta = float(parameters[7])
@@ -103,7 +161,14 @@ def parameter_uses_hourly(parameters) -> bool:
 
 
 def counterpart_scope(city: str, dong: str, counterparts: dict) -> str | None:
-    """행정동이 어느 대응 지역에 드는가 (settings.md allocation.counterpart_regions). 반환: '강남 대응: 수원시 영통구' 같은 이름 또는 None."""
+    """
+    행정동이 드는 대응 지역 이름을 냄 (settings.md allocation.counterpart_regions)
+    입력: city 시 이름 / dong 행정동 코드(8자리) / counterparts 대응 지역 dict (강남·춘천 → {city, name, dong_prefix} 목록)
+    출력: '강남 대응: 수원시 영통구' 같은 문자, 어디에도 들지 않으면 None
+    알고리즘
+    1. 대응 지역의 조각마다 시가 같고 행정동 코드가 dong_prefix로 시작하는지 봄
+    2. 처음 맞는 조각의 '대상 대응: 시 조각 이름'을 냄 (조각 이름이 시 이름과 같으면 시만)
+    """
     for target, parts in counterparts.items():
         for part in parts:
             if city == part["city"] and str(dong).startswith(str(part["dong_prefix"])):
@@ -112,5 +177,11 @@ def counterpart_scope(city: str, dong: str, counterparts: dict) -> str | None:
 
 
 def wape(absolute_error: pd.Series, actual: pd.Series) -> float:
-    """WAPE = Σ|나눈 값 − 실제| ÷ Σ실제 (2로 나누지 않는다)."""
+    """
+    WAPE를 냄 (2로 나누지 않음)
+    입력: absolute_error 행마다 |나눈 값 − 실제| (원) / actual 행마다 실제 매출 (원)
+    출력: float, WAPE = Σ|나눈 값 − 실제| ÷ Σ실제 (비율, 0 이상)
+    알고리즘
+    1. 오차 합을 실제 합으로 나눔
+    """
     return float(absolute_error.sum() / actual.sum())

@@ -35,7 +35,14 @@ FORN = {"내국인": "N", "외국인": "F", "N": "N", "F": "F"}
 
 
 def inner_name(info: zipfile.ZipInfo) -> str:
-    """zip 안 파일 이름. UTF-8 표시가 없으면 CP949로 푼다."""
+    """
+    zip 안 파일 이름을 바르게 풀어 냄
+    입력: info zip 안 파일 하나의 ZipInfo
+    출력: 파일 이름 문자
+    알고리즘
+    1. UTF-8 표시(flag 0x800)가 있으면 이름 그대로
+    2. 없으면 cp437로 되돌린 바이트를 CP949로 풂, 실패하면 이름 그대로
+    """
     if info.flag_bits & 0x800:
         return info.filename
     try:
@@ -45,7 +52,19 @@ def inner_name(info: zipfile.ZipInfo) -> str:
 
 
 def read_one(raw: bytes) -> tuple[pd.DataFrame, dict]:
-    """csv 한 개(바이트)를 같은 형식으로 맞춘 표와 그 파일의 형식 기록."""
+    """
+    유동인구 csv 한 개를 같은 형식의 표로 맞추고 그 파일의 형식 기록을 냄
+    입력: raw csv 파일 바이트 (행 = 행정동 × 날 × 시각 × 내외국인, 성별·5세 구간 인구수 26열)
+    출력: (표, 형식 dict) — 표는 원래 열(KEYS 문자, 인구수 26열) + forn(N/F), time_cd(0~23 정수), date(날짜);
+      형식 dict는 encoding, header_spaces, header_quotes, header_w, forn_style, time_digits, cty_style, date_len
+    알고리즘
+    1. BOM이 있으면 utf-8 (BOM), 아니면 utf-8로 풀어 보고 안 되면 cp949
+    2. 첫 줄 열 이름의 빈칸·따옴표를 지우고 대문자로, W_로 시작하는 여성 열은 F_로 바꿈
+    3. 열이 KEYS + 인구수 26열과 같은지 확인하고 읽음 (KEYS 값은 앞뒤 빈칸을 지움)
+    4. 형식 기록(인코딩, 열 이름 모양, 내외국인 표기, 시각·날짜 자릿수, 시 이름 모양)을 만듦
+    5. 내외국인을 N/F로, 시각을 정수로, 기준년월일(ETL_YMD)의 앞 8자리를 날짜로 바꿈
+    6. 내외국인·시각 0~23·행정동코드 8자리가 맞는지 확인
+    """
     if raw[:3] == b"\xef\xbb\xbf":
         enc, raw = "utf-8 (BOM)", raw[3:]
         codec = "utf-8"
@@ -75,6 +94,20 @@ def read_one(raw: bytes) -> tuple[pd.DataFrame, dict]:
 
 
 def main():
+    """
+    공식 데이터셋 16번(경기 유동인구)을 한 번 훑어 형식을 맞추고 점검표·요약표를 저장함
+    입력: 없음 (명령줄 --limit 앞에서 읽을 월별 zip 수, 0 = 전체 / settings.md의 경로·시군구 코드·검증 시·주 분석 기간)
+    출력: 없음(파일 저장: 경기_행정동_요약/ 의 flow16_file_checks.csv, flow16_city_day·flow16_hour_profile·flow16_age_profile·
+      flow16_dong_month·flow16_main_long.parquet)
+    알고리즘
+    1. 바깥 zip 안의 월별 zip을 하나씩 열고 그 안의 csv를 read_one으로 읽음
+    2. 시는 행정동코드 앞 5자리(시군구 코드)로 정하고, 없으면 CTY_NM의 첫 낱말
+    3. 파일마다 점검(형식, 행 수, 날짜 범위, 중복 키, 빈 값, 음수)을 모음
+    4. 요약을 모음: 시 × 날(행 수·행정동 수·시각 수·인구수 합), 시 × 달 × 시각 × 내외국인(인구수 합),
+      시 × 달 × 내외국인(성별·5세 구간 인구수 합), 시 × 행정동 × 달(날 수·인구수 합)
+    5. 배분 검증 시의 주 분석 기간 행은 행정동 × 날 × 시각 × 내외국인 × 인구수 26열로 flow16_main_long에 바로 씀
+    6. 모은 요약을 파일 사이에서 다시 더해 저장하고 점검 합계를 출력함
+    """
     ap = argparse.ArgumentParser()
     ap.add_argument("--limit", type=int, default=0, help="월별 zip을 앞에서 몇 개만 읽을지 (0 = 전체)")
     a = ap.parse_args()

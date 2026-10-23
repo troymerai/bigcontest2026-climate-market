@@ -1,4 +1,4 @@
-"""시 매출을 행정동에 나누는 규칙을 공통 업종마다 배운다: 세세분류 무게와 유동인구 변환 (상원 팀원의 음식점 방식과 같은 틀).
+"""시 매출을 행정동에 나누는 규칙을 공통 업종마다 배운다: 세세분류 무게와 유동인구 변환 (팀원이 음식점 매출로 만든 배분 틀과 같은 틀).
 
     conda activate 26bigcontest
     python code/allocation/learn_weights.py     (build_inputs.py 다음에. 약 3분, 업종을 나눠 동시에 돌림)
@@ -7,9 +7,9 @@
 
 업종마다
   1) 시험 (시 하나 T를 남김): 나머지 7개 시에서 변환 설정을 고른다 — 시 V를 하나씩 더 남겨, 남은 6개 시의 1~14일로 무게를 배우고 V의 15~21일 오차를 잰다.
-     오차 합이 가장 작은 후보를 고르고, 7개 시의 1~21일로 무게를 다시 배워 T의 22일~말일을 나눈다 (상원과 같은 날 나누기)
+     오차 합이 가장 작은 후보를 고르고, 7개 시의 1~21일로 무게를 다시 배워 T의 22일~말일을 나눈다 (원래 방식과 같은 날 나누기)
   2) 강남·춘천에 쓸 규칙: 8개 시 모두에서 같은 방법으로 변환을 고르고, 8개 시의 모든 날로 무게를 배운다
-  후보는 settings.md allocation.candidates (점포 수만, 점포 무게만, 요일 보정, 유동인구 변환 세 벌). 유동인구 변환 세 벌은 상원이 음식점 2025년 자료로
+  후보는 settings.md allocation.candidates (점포 수만, 점포 무게만, 요일 보정, 유동인구 변환 세 벌). 유동인구 변환 세 벌은 팀원이 음식점 2025년 자료로
   고른 값이라, 음식점의 시험에서는 시험 시를 보고 고른 설정을 후보에서 뺀다 (allowed_candidates).
 
 결과 (dataset/results/allocation/경기_학습/, git에 올리지 않는다)
@@ -42,12 +42,33 @@ CHOSEN = "고른 방식"
 
 
 def load_inputs() -> dict:
+    """
+    경기 학습 재료 표 다섯 개를 읽음
+    입력: 없음 (경기_학습_입력/ 폴더의 parquet, build_inputs.py가 만듦)
+    출력: dict — sales 시 × 행정동 × 업종 × 날 매출(원), stores 시 × 행정동 × 업종 × 세세분류 점포 수,
+      flow_month 시 × 행정동 × 달 월평균·연령 유동인구와 면적(m²), flow_hour 시 × 행정동 × 달 × 시각 유동인구,
+      flow_weekday 시 × 행정동 × 달 × 요일 유동인구
+    알고리즘
+    1. 이름마다 경기_학습_입력/이름.parquet을 읽어 dict에 넣음
+    """
     folder = X.out_dir(INPUT_DIR)
     return {name: pd.read_parquet(folder / f"{name}.parquet") for name in ("sales", "stores", "flow_month", "flow_hour", "flow_weekday")}
 
 
 def make_blocks(inputs: dict, group: str, subtypes: list[str], cities: list[str], months: list[str]) -> dict:
-    """{(시, 달): 블록}. 블록은 allocation_core.pack·train이 읽는 모양 (C, y, dates, dongs, st, H, ratio, age20_39, age20_59)."""
+    """
+    업종 하나의 블록(시 × 달)을 allocation_core.pack·train이 읽는 모양으로 만듦
+    입력: inputs 학습 재료 dict (load_inputs) / group 업종 코드(KSIC 소분류) / subtypes 세세분류 코드 목록 / cities 시 목록
+      / months 달 목록 ('202507')
+    출력: dict {(시, 달): 블록} — 블록 = C 행정동 × 세세분류 점포 수, y 날 × 행정동 매출(원, 없으면 0), dates 그 달의 모든 날, dongs,
+      st 행정동 표(flow_value 월평균 유동인구, area_m2 면적 m²), H 행정동 × 24시각 유동인구, age20_39·age20_59 (행정동 수,),
+      ratio 날 × 행정동 요일 비 R
+    알고리즘
+    1. 시마다 행정동은 flow_month에 있는 그 시의 행정동 전부, 점포 수는 행정동 × 세세분류로 펼침 (없으면 0)
+    2. 달마다 그 달 모든 날 × 행정동 매출 행렬을 만듦 (매출이 없는 칸은 0)
+    3. 시각별 유동인구(행정동 × 24), 요일별 유동인구(요일 7 × 행정동), 월평균을 꺼내고 빈 값이 없는지 확인
+    4. 요일 비 R은 dong_rule.weekday_ratio로 날마다 만듦
+    """
     sales = inputs["sales"][inputs["sales"]["g"].eq(group)]
     stores = inputs["stores"][inputs["stores"]["g"].eq(group)]
     blocks = {}
@@ -77,8 +98,15 @@ def make_blocks(inputs: dict, group: str, subtypes: list[str], cities: list[str]
 
 
 def allowed_candidates(candidates: dict, group: str, target: str | None) -> dict:
-    """시험 시 target에서 쓸 수 있는 후보. 그 업종 자료로 고른 설정(tuned_industry)은 target을 빼고 고른 것(tuned_without)만 쓴다.
-    target이 None(강남·춘천에 쓸 규칙)이면 모든 후보."""
+    """
+    시험 시에서 쓸 수 있는 방법 후보를 고름
+    입력: candidates 후보 dict (settings.md allocation.candidates: 이름 → weights, parameters, tuned_industry, tuned_without)
+      / group 업종 코드 / target 시험 시 이름 (None이면 강남·춘천에 쓸 규칙)
+    출력: 후보 dict (같은 모양, 쓸 수 있는 것만)
+    알고리즘
+    1. target이 None이면 모든 후보
+    2. 아니면 그 업종 자료로 고른 설정(tuned_industry = group)은 target을 빼고 고른 것(tuned_without = target)만 남기고, 나머지 후보는 모두 남김
+    """
     if target is None:
         return dict(candidates)
     return {name: spec for name, spec in candidates.items()
@@ -86,7 +114,17 @@ def allowed_candidates(candidates: dict, group: str, target: str | None) -> dict
 
 
 def allocate(blocks: list[dict], coefficients: np.ndarray, parameters, first_day: int, last_day: int) -> pd.DataFrame:
-    """블록마다 first_day~last_day일의 시 매출을 행정동에 나눈다. 반환: city, dong, date, actual, prediction."""
+    """
+    블록마다 first_day~last_day일의 시 매출을 행정동에 나눔
+    입력: blocks 블록 dict 목록 (시 × 달, make_blocks 모양) / coefficients 세세분류 무게 (세세분류 수,)
+      / parameters 설정 11개 (allocation_core.shares) / first_day·last_day 나눌 날 범위(일)
+    출력: 표 (행 = 시 × 행정동 × 날) — city, dong, date, actual 실제 매출(원), prediction 나눈 매출(원)
+    알고리즘
+    1. 블록마다 dong_rule.block_static으로 고정 정보를 만들고 그 날들의 요일 비 R을 붙임
+    2. dong_rule.daily_shares로 블록마다 날 × 행정동 몫을 냄
+    3. 나눈 매출 = 몫 × 그 날 시 매출 (실제 행정동 매출의 합)
+    4. 블록을 긴 표로 펴서 이어 붙임
+    """
     pieces, shaped = [], []
     for block in blocks:
         days = (block["dates"].day >= first_day) & (block["dates"].day <= last_day)
@@ -105,7 +143,19 @@ def allocate(blocks: list[dict], coefficients: np.ndarray, parameters, first_day
 
 
 def learn_industry(job: tuple) -> dict:
-    """업종 하나: 시험(시 하나씩 남김)과 강남·춘천에 쓸 규칙."""
+    """
+    업종 하나의 시험(시 하나씩 남김)과 강남·춘천에 쓸 규칙을 배움
+    입력: job (업종 코드 KSIC 소분류, 업종 이름) / settings.md allocation.learn·candidates와 경기_학습_입력/ 표를 직접 읽음
+    출력: dict — weights 표(세세분류마다 강남·춘천에 쓸 무게, 경기 8개 시 점포 수), choices 표(남긴 시마다 고른 후보, 후보별 검증 WAPE),
+      test 표(시험 시 × 행정동 × 날(22일~말일) × 방법: actual·prediction 원), application dict(강남·춘천에 쓸 후보, 후보별 검증 WAPE),
+      seconds 걸린 초
+    알고리즘
+    1. 설정과 재료를 읽고 업종의 세세분류 목록과 시 × 달 블록을 만듦
+    2. 시험 시 T마다: T를 뺀 시들에서 choose로 후보를 고르고, T를 뺀 시들의 1~test_fit_last_day일로 무게를 배움
+    3. T의 test_first_day일~말일을 쓸 수 있는 후보 모두와 고른 방식으로 나눔
+    4. 강남·춘천 규칙: 모든 시에서 choose로 후보를 고르고, 모든 시의 모든 날로 무게를 배움
+    5. 무게는 (뺀 시, 마지막 날)마다 한 번만 배워 다시 씀
+    """
     group, industry_name = job
     started = time.time()
     cfg = common.load()
@@ -121,6 +171,14 @@ def learn_industry(job: tuple) -> dict:
     trained = {}
 
     def coefficients_for(excluded: frozenset, last_day: int) -> np.ndarray:
+        """
+        뺀 시들과 마지막 날에 맞는 세세분류 무게를 냄 (한 번 배운 것은 다시 씀)
+        입력: excluded 학습에서 뺄 시 이름 frozenset / last_day 배우는 마지막 날(일)
+        출력: 세세분류 무게 배열 (세세분류 수,)
+        알고리즘
+        1. (excluded, last_day)가 trained에 없으면 excluded 밖 시들의 블록으로 dong_rule.train_coefficients를 부름
+        2. trained에 저장하고 돌려줌
+        """
         key = (excluded, last_day)
         if key not in trained:
             training = [block for (city, _), block in blocks.items() if city not in excluded]
@@ -128,10 +186,26 @@ def learn_industry(job: tuple) -> dict:
         return trained[key]
 
     def weights_of(spec: dict, learned: np.ndarray) -> np.ndarray:
+        """
+        후보가 쓰는 세세분류 무게를 냄
+        입력: spec 후보 dict (weights = 'learned' 또는 'none') / learned 배운 세세분류 무게 (세세분류 수,)
+        출력: 무게 배열 (세세분류 수,)
+        알고리즘
+        1. weights가 'learned'면 배운 무게, 아니면 모두 1 (점포 수만)
+        """
         return learned if spec["weights"] == "learned" else np.ones(n_subtypes)
 
     def choose(excluded: frozenset, usable: dict) -> tuple[str, dict]:
-        """excluded를 뺀 시들 안에서 시 하나씩 남겨 검증 오차(WAPE)가 가장 작은 후보를 고른다."""
+        """
+        excluded를 뺀 시들 안에서 시를 하나씩 남겨 검증 WAPE가 가장 작은 후보를 고름
+        입력: excluded 뺄 시 frozenset (시험 시 하나, 또는 빈 것) / usable 쓸 수 있는 후보 dict (이름 → spec)
+        출력: (고른 후보 이름, 후보 이름 → 검증 WAPE(비율) dict)
+        알고리즘
+        1. 남은 시 V마다 excluded와 V를 뺀 시들의 1~choice_fit_last_day일로 무게를 배움
+        2. 후보마다 V의 choice_days 날들을 나누고 |나눈 값 − 실제| 합과 실제 합을 쌓음
+        3. 후보마다 WAPE = 모든 V를 합친 오차 합 ÷ 실제 합
+        4. WAPE가 가장 작은 후보를 고름
+        """
         first, last = learn["choice_days"]
         errors = {name: [0.0, 0.0] for name in usable}
         for city in [city for city in cities if city not in excluded]:
@@ -169,7 +243,16 @@ def learn_industry(job: tuple) -> dict:
 
 
 def wape_table(test: pd.DataFrame, counterparts: dict) -> pd.DataFrame:
-    """업종 × 방법 × 범위의 WAPE. 범위: 경기 8개 시, 대응 지역마다, 대응 지역 합."""
+    """
+    업종 × 방법 × 범위의 WAPE 표를 만듦
+    입력: test 시험 예측 표 (행 = 업종 × 시 × 행정동 × 날 × 방법: g, industry, method, city, dong, actual·prediction 원)
+      / counterparts 대응 지역 dict (settings.md allocation.counterpart_regions)
+    출력: 표 (업종 × 방법 × 범위) — g, industry, method, scope, rows(행 수), WAPE(비율)
+    알고리즘
+    1. 행마다 dong_rule.counterpart_scope로 대응 지역을 붙이고 대상(강남·춘천)을 떼어 냄
+    2. 업종 × 방법마다 범위: 경기 8개 시 전체, 대상마다 대응 지역, 대응 지역 합
+    3. 범위마다 WAPE = Σ|나눈 값 − 실제| ÷ Σ실제
+    """
     test = test.copy()
     test["scope"] = [rule.counterpart_scope(city, dong, counterparts) for city, dong in zip(test["city"], test["dong"])]
     test["target"] = test["scope"].str.split(" 대응").str[0]
@@ -187,6 +270,17 @@ def wape_table(test: pd.DataFrame, counterparts: dict) -> pd.DataFrame:
 
 
 def main():
+    """
+    공통 업종마다 배분 규칙을 동시에 배우고 결과 표를 저장함
+    입력: 없음 (settings.md, code/team_tables/common_industries.csv, 경기_학습_입력/ 표)
+    출력: 없음(파일 저장: 경기_학습/ 의 무게_세세분류.csv, 고른_변환.csv, 시험_선택.csv, 시험_예측.parquet, 시험_WAPE.csv, 기간_오차.parquet)
+    알고리즘
+    1. 공통 업종 표에서 modeling.excluded_industries를 빼고 순서대로 업종 목록을 만듦
+    2. 업종마다 learn_industry를 여러 프로세스로 돌림 (CPU 수 − 2개까지)
+    3. 시험 예측을 모아 wape_table로 WAPE를 냄
+    4. 고른 방식의 시험 예측(시험 기간의 날들)을 업종 × 시 × 행정동으로 더하고 log(실제 ÷ 나눈 값)를 냄 (둘 다 양수인 행만)
+    5. 표들을 저장하고 고른 방식·비교 방법·점포 무게만의 WAPE(%)를 출력함
+    """
     started = time.time()
     cfg = common.load()
     industries = pd.read_csv(X.HERE.parent / "team_tables" / "common_industries.csv", dtype=str)
