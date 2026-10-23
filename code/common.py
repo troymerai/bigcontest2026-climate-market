@@ -152,7 +152,7 @@ SCHEMA = {
     "web.curves.base_temp": _u(["model_heat_reference"]), "web.curves.temp_grid": _u(kind=MAP), "web.curves.temp_slider_step": _u(),
     "web.curves.rain_grid": _u(kind=MAP),
     "web.date_view.play_ms": _u(), "web.date_view.play_speeds": _u(kind=MAP), "web.date_view.play_spans": _u(),
-    "web.map.overview_frame": _u(kind=MAP), "web.map.frame_pad": _u(), "web.map.min_piece_m2": _u(),
+    "web.map.overview_frame": _u(kind=MAP), "web.map.frame_pad": _u(), "web.map.min_piece_m2": _u(), "web.map.zoom": _u(kind=MAP),
     "web.dong.simplify_m": _u(), "web.response_cards": _u(), "web.dummy": _u(kind=MAP),
     "web.market_names": _u(kind=MAP), "web.stations.merge_same_name_m": _u(),
     # 팀 모델링 (노트북 04·05·06, code/modeling.py)

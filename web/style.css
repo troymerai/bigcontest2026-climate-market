@@ -59,7 +59,13 @@ input[type=range]{width:100%;accent-color:var(--ink)}
 .maphead h2{font-size:16px;margin:2px 0}
 .maphead strong{display:block;font-size:22px;letter-spacing:-.04em}
 .wx{color:#667e78;font-size:11px;text-align:right}
-.stage{display:block;width:100%;height:410px;overflow:hidden}
+.zoombar{display:flex;align-items:center;justify-content:flex-end;gap:5px;margin:0 0 9px;flex-wrap:wrap}
+.zoombar button{border:1px solid var(--line);background:white;color:var(--ink);border-radius:6px;padding:4px 10px;font-size:12px;min-width:30px}
+.zoombar output{font-size:11px;color:var(--muted);min-width:34px;text-align:center}
+.zoombar .quiet{margin-right:6px}
+.stage{display:block;width:100%;height:410px;overflow:hidden;user-select:none}
+.stage.zoomed{cursor:grab;touch-action:none}
+.stage.dragging,.stage.dragging *{cursor:grabbing}
 .view-detail .stage{height:440px}
 .scope{padding:8px 16px;border-top:1px solid #edf1ee;color:var(--muted);font-size:10px}
 .surface{stroke:#fff;stroke-width:1.2;vector-effect:non-scaling-stroke;cursor:pointer}
@@ -73,8 +79,10 @@ input[type=range]{width:100%;accent-color:var(--ink)}
 .dong-label .value{font-size:10px;font-weight:700;fill:#244d46}
 .leader{stroke:#b1c0b5;stroke-width:.7;pointer-events:none}
 .market{fill:#27a19c;fill-opacity:.16;stroke:#16858c;stroke-width:1.2;vector-effect:non-scaling-stroke;cursor:pointer}
+.market.overview{fill:#fff;fill-opacity:.38;stroke:#1d4c47;stroke-width:.9}
 .market:hover,.market.selected{fill-opacity:.4;stroke:#113b49;stroke-width:2.2}
-.marker{fill:#d99047;fill-opacity:.65;stroke:#fff;stroke-width:.3}
+.market.overview:hover{fill-opacity:.65;stroke:#113b49;stroke-width:1.6}
+.marker{fill:none;stroke:#d99047;stroke-opacity:.65;stroke-width:2.6;stroke-linecap:round;vector-effect:non-scaling-stroke;pointer-events:none}
 .marketname{font-size:10px;fill:#12646d;font-weight:700;paint-order:stroke;stroke:white;stroke-width:3;pointer-events:none}
 .station{fill:#7253a8;stroke:white;stroke-width:1}
 .stationname{font-size:8px;fill:#7253a8;paint-order:stroke;stroke:white;stroke-width:2;pointer-events:none}

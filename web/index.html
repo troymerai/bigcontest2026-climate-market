@@ -38,6 +38,8 @@
     <div class="content">
       <section class="comparison">
         <div class="delta"><div><small>그날 실제 대비 하루 매출 변화</small><strong id="delta" aria-live="polite">—</strong></div><div class="legend" id="legend"></div></div>
+        <div class="zoombar" aria-label="지도 확대"><span class="quiet">지도 위 휠로 확대·축소 · 끌어서 이동 · 두 지도가 같이 움직임</span>
+          <button id="zoomOut" aria-label="축소">−</button><output id="zoomLevel"></output><button id="zoomIn" aria-label="확대">+</button><button id="zoomReset">전체 보기</button></div>
         <div class="maps">
           <article class="mapcard"><div class="maphead"><div><small>01 · 그날 실제</small><h2 id="leftName"></h2><strong id="leftTotal">—</strong></div><div id="baseWeather" class="wx"></div></div>
             <svg id="mapBase" class="stage" viewBox="0 0 620 440" role="img" aria-label="그날 실제 매출 지도"></svg><div class="scope" id="scopeBase"></div></article>

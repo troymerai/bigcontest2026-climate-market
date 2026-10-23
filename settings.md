@@ -1228,15 +1228,18 @@ web:
   # 지도 (행정동·상권 경계를 그린 그림)
   #   overview_frame: 지역 전체 지도가 맞추는 범위. dongs = 모든 행정동, markets = 모든 상권 (춘천은 시 면적이 넓고 상권이 도심에 모여 있다)
   #   frame_pad: 범위 바깥 여백 (범위 긴 변의 비율). min_piece_m2: 행정동 확대 화면에 그리는 상권 조각(상권 경계 ∩ 행정동)의 최소 면적 (m²)
+  #   zoom: 지도 확대 (지도 위 휠·끌기·단추, 왼쪽·오른쪽 지도가 같이 움직임). max = 최대 배율, step = + − 단추 한 번에 바뀌는 배율,
+  #         markets = 지역 전체 지도에 상권 경계·상권 이름·역이 나타나는 배율
   map:
     overview_frame: {강남: "dongs", 춘천: "markets"}
     frame_pad: 0.06
     min_piece_m2: 100
+    zoom: {max: 8, step: 1.5, markets: 2}
   dong:
     simplify_m: 10                                                 # 행정동 경계 단순화 허용 오차 (m, EPSG:5179). 웹 용량을 줄이려는 값
   # 상권 정의의 화면 이름 (최대 두 단어 키워드). {main: 화면 이름}
   market_names: {main: "밀집 중심"}
-  # 지하철·철도역 표시 (행정동 확대 지도). 자료는 paths.raw.stations (강남·춘천만. 경기 9개 시는 자료가 없음)
+  # 지하철·철도역 표시 (확대한 지역 전체 지도와 행정동 확대 지도. 화면 안의 역은 행정동 밖이어도 그린다). 자료는 paths.raw.stations (강남·춘천만. 경기 9개 시는 자료가 없음)
   #   merge_same_name_m: OpenStreetMap은 같은 역을 노선마다 따로 찍으므로, 이름이 같고 이 거리(m) 안인 점을 하나로 합쳐 평균 위치에 그린다
   stations:
     merge_same_name_m: 500
