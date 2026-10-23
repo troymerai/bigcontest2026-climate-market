@@ -737,7 +737,7 @@ def event_runs(fd: pd.DataFrame, event: str, cal: pd.DataFrame | None = None) ->
     return runs, pos
 
 
-# 사전 등록 4.2절 검정 39개의 작동하는 날 규칙: (검정 ID, 지역 범위, 규칙). 지역 범위: 각 = 지역마다 한 검정 / 합 = 두 지역을 합친 한 검정 / 춘천
+# 대회 가설 검정 39줄(04 노트북 0절)의 작동하는 날 규칙: (검정 ID, 지역 범위, 규칙). 지역 범위: 각 = 지역마다 한 검정 / 합 = 두 지역을 합친 한 검정 / 춘천
 HYP_TESTS = [("H1a", "각", "heat"), ("H1b", "각", "rain"), ("H2-R", "각", "rain"), ("H2-H", "각", "heat"),
              ("H3", "각", "heat_spell_2plus"), ("H4", "각", "rain_prev"), ("H6", "합", "rain"), ("H7", "각", "humid"),
              ("N1", "각", "heat_offday"), ("N2a", "춘천", "rain"), ("N2b", "춘천", "rain"), ("N3a", "각", "rain"),
@@ -818,7 +818,7 @@ def active_days(cfg: dict, fd: pd.DataFrame, fs: pd.DataFrame) -> pd.DataFrame:
 
 
 # ==============================================================================================================
-# 7. 분석 칸, 흡수 회귀, 주 단위 클러스터 표준오차, 부트스트랩, 교차검증 (preregistration.md 3절)
+# 7. 분석 칸, 흡수 회귀, 주 단위 클러스터 표준오차, 부트스트랩, 교차검증
 #   칸: 지역 × 업종(I), 지역 × 업종 × 연령대(IA), 지역 × 업종 × 6시간 구간(S), 거주 구분 × 업종(카드 데이터2).
 #     10대 칸과 빈 날이 많은 칸은 뺀다 (card.age.teen, card.sparse_cells)
 #     빈 날이 많은 칸 = 184일 중 매출이 없는 날(0원이거나 칸 행이 없는 날)의 비중이 card.age.sparse_zero_day_share를 넘는 칸
@@ -829,7 +829,7 @@ def active_days(cfg: dict, fd: pd.DataFrame, fs: pd.DataFrame) -> pd.DataFrame:
 #   교차검증(cv_compare): 한 주씩 빼고 맞춘 뒤 뺀 주를 예측해, 가설 항을 넣은 모형과 뺀 모형의 오차를 비교한다
 #   모든 결과는 탐색적이다
 # ==============================================================================================================
-AGE_ORDER = {"20대": 0, "30대": 1, "40대": 2, "50대": 3, "60대 이상": 4}          # 연령순번 (사전 등록 4.2절)
+AGE_ORDER = {"20대": 0, "30대": 1, "40대": 2, "50대": 3, "60대 이상": 4}          # 연령순번 (04 노트북 0절)
 WEBB = np.array([-np.sqrt(1.5), -1.0, -np.sqrt(0.5), np.sqrt(0.5), 1.0, np.sqrt(1.5)])   # Webb 6점 가중치 (확률 1/6씩)
 
 
@@ -1259,8 +1259,8 @@ def cv_compare(df: pd.DataFrame, ycol: str, cols_with: list[str], cols_without: 
 #   검정마다 무엇을 넣는지는 8-2절에 있다. 채택·기각 판정은 하지 않는다. 가설의 목록과 방향은 HYP_TESTS, HYP_DIR에 있다
 # ==============================================================================================================
 HYP_DIR = {"H1a": 0, "H1b": 0, "H2-R": -1, "H2-H": -1, "H3": 0, "H4": 0, "H6": -1, "H7": -1, "N1": -1, "N2a": -1, "N2b": -1,
-           "N3a": -1, "N3b": 1, "N4": -1, "N5": 1, "N6": 1, "N7": -1, "N8": -1, "N9": 1, "N10": -1, "N14": 0}   # 사전 등록 4.2절 방향
-HEAT_CHECK = {"H1a", "H2-H", "H3", "N1", "N5", "N6"}       # 폭염 항이 든 검정: 달력의 월을 주로 바꾼 모형으로도 맞춘다 (사전 등록 4.1절 4번)
+           "N3a": -1, "N3b": 1, "N4": -1, "N5": 1, "N6": 1, "N7": -1, "N8": -1, "N9": 1, "N10": -1, "N14": 0}   # 가설마다 처음 적은 방향
+HEAT_CHECK = {"H1a", "H2-H", "H3", "N1", "N5", "N6"}       # 폭염 항이 든 검정: 달력의 월을 주로 바꾼 모형으로도 맞춘다
 HET_TESTS = {"H1a", "H1b", "H4"}
 HYP_CELL_KR = {"I": "지역 × 업종", "IA": "지역 × 업종 × 연령대", "S": "지역 × 업종 × 6시간 구간", "R": "거주 구분 × 업종",
                "K": "지역 × 업종 × 결과 종류", "T": "춘천 외지인 방문자 (날마다 하나)"}
@@ -1458,7 +1458,7 @@ def hyp_panels(cfg: dict, cal: pd.DataFrame, W, cfg6: dict, W6) -> dict:
 
 
 # ==============================================================================================================
-# 8-2. 날씨 연속값으로 보는 가설 검정 (settings.md hypotheses.continuous, 바뀐 경위: preregistration.md 10절)
+# 8-2. 날씨 연속값으로 보는 가설 검정 (settings.md hypotheses.continuous)
 #   팀 모델링은 날씨를 이상기상 0/1이 아니라 연속값(일최고기온, log(1 + 일강수량))으로 넣는다. 가설 검정도 같은 입력으로 한다:
 #   검정 모형 = 칸 기본값 + 업종마다 달력 + 일최고기온 + log(1 + 일강수량) + [가설 항]. 주 단위 부트스트랩은 그대로다.
 #   채택·기각 판정을 하지 않는다. 효과의 크기와 95% 구간, p를 적는다 (여러 검정을 보정하지 않는다). 모든 결과는 탐색적이다.
@@ -1468,7 +1468,7 @@ TEMP_C, RAIN_LOG = "temp_c", "rain_log"                               # 일최�
 RAIN_LOG_PREV, RAIN_LOG_NEXT = "rain_log_prev", "rain_log_next"       # 전날·다음 날의 log(1 + 일강수량)
 EVERY_DAY = "every_day"                                               # 연속값 항은 모든 날에 작동한다 (작동하는 행을 세는 열)
 CONTINUOUS_DAY_COLUMNS = [TEMP_C, RAIN_LOG, RAIN_LOG_PREV, RAIN_LOG_NEXT, EVERY_DAY]
-MAIN_TEMP, MAIN_RAIN = "기온", "강수"                                  # 날씨 주효과 (사전 등록한 가설 목록에는 없다)
+MAIN_TEMP, MAIN_RAIN = "기온", "강수"                                  # 날씨 주효과 (처음 적은 가설 목록에는 없다)
 HOW_REPLACED = "가설 항을 연속값으로 바꿈"
 HOW_CONTROLS = "가설 항은 그대로, 통제 항만 연속값으로 바꿈"
 HOW_AS_DEFINED = "가설 항과 통제 항 모두 이상기상 0/1 정의 그대로"       # 날씨 연속값으로 옮길 수 없는 가설 (hypotheses.continuous.skipped)
@@ -1492,7 +1492,7 @@ CONTINUOUS_TESTS = {
     "N9": (HOW_CONTROLS, "일조시간 (여가형)", "unit"),
     "N10": (HOW_CONTROLS, "호우특보 (강수량 통제)", "unit"),
 }
-# 검정하는 문장: 가설 항을 날씨 연속값으로 옮긴 뒤의 문장. 처음 적은 문장(폭염일, 강수일)은 preregistration.md 4.2절과 07 노트북 4절에 있다
+# 검정하는 문장: 가설 항을 날씨 연속값으로 옮긴 뒤의 문장. 처음 적은 문장(폭염일, 강수일)은 07 노트북 4절에 있다
 SAME_AS_WRITTEN = "처음 적은 문장과 같음"
 TESTED_SENTENCE_KR = {
     MAIN_RAIN: "하루 강수량이 많은 날일수록 카드 결제 금액이 적다",
@@ -1735,7 +1735,7 @@ def continuous_all(cfg: dict, panels: dict, cal_X: pd.DataFrame, cal_Xw: pd.Data
     입력: cfg 설정(hypotheses.continuous.skipped) / panels continuous_panels 결과 / cal_X 달력 더미 / cal_Xw 주 고정효과 달력 더미 / log 진행 출력 함수
     출력: (결과 표 (검정 × 지역 행) — 검정 결과 열 + test, region, term, how, read, sign, kind, extras dict {(검정, 지역): 계수 Series 또는 업종별 계수 표})
     알고리즘
-    1. 연속값 검정과 skipped를 합치면 사전 등록 21개와 같은지 확인함
+    1. 연속값 검정과 skipped를 합치면 처음 적은 검정 항목 21개와 같은지 확인함
     2. 검정마다 지역 범위에 맞춰 지역을 고름 (각 = 두 지역, 합(H6)·춘천(N2a·N2b) = 춘천)
     3. continuous_one을 돌리고 검정 정보(가설 항, 넣은 방법, 읽는 기준, 방향, 종류)를 붙임
     4. 걸린 시간과 p를 log로 적음
@@ -1768,7 +1768,7 @@ def event_term_one(cfg: dict, test_id: str, region: str, panels: dict, cal_X: pd
        cal_X 달력 더미(날 수 × 항 수) / cal_Xw 주 고정효과 달력 더미(폭염 항 검정에만)
     출력: (coef_test 결과 dict, 계수 Series (log 단위))
     알고리즘
-    1. 통제 항은 이상기상 0/1 다섯 개(model_events, preregistration.md 4.2절), 난수 이름은 "검정|지역"
+    1. 통제 항은 이상기상 0/1 다섯 개(model_events), 난수 이름은 "검정|지역"
     2. H3: 폭염 기간 순번 − 1 항, H7: 고습도 항(뺀 모형은 고습도 없음), N8·N14: 약한 비·열대야 항을 더해 검정함
     3. N4·N5: 6시간 구간 표에서 이벤트를 구간마다 나눈 뒤 두 구간 계수의 차이를 검정함 (N4 강수 18~23시 − 12~17시, N5 폭염 06~11시 − 12~17시)
     4. 폭염 항이 든 검정(H3·N5)은 heat_week_fe_check가 켜져 있으면 달력의 월을 주로 바꾼 모형으로도 맞춤
@@ -1997,7 +1997,7 @@ def support_subway(cfg: dict, cal: pd.DataFrame, dx: pd.DataFrame, cal_X: pd.Dat
 # ==============================================================================================================
 def normal_days(dx: pd.DataFrame, cal: pd.DataFrame) -> pd.DataFrame:
     """
-    평상시 날(이상기상도 공휴일도 아닌 날)을 표시함 (사전 등록 3.1절)
+    평상시 날(이상기상도 공휴일도 아닌 날)을 표시함
     입력: dx 일 설명 변수(day_x_table, 지역 × 날, any_ev 열 0/1) / cal 달력(184일)
     출력: 표 (지역 × 날, 2 × 184행) — region, day_idx, normal(참·거짓)
     알고리즘
@@ -2039,7 +2039,7 @@ def split_table(cfg: dict) -> pd.DataFrame:
 
 
 # ==============================================================================================================
-# 13. 상권 추정 (preregistration.md 9절, settings.md market_area·flow). 모든 상권 값은 추정이고 탐색적이다
+# 13. 상권 추정 (settings.md market_area·flow). 모든 상권 값은 추정이고 탐색적이다
 #   1) 배분 묶음: 카드 업종 → 묶음 (KSIC 소분류, 471만 세 묶음). 짝이 되는 점포가 없는 업종은 뺀다
 #   2) 상권 추정 매출 = Σ_묶음 (지역 묶음 매출 × 상권의 몫). 몫 = 지역 → 행정동(세세분류 점포 무게와 유동인구 변환) × 행정동 → 상권 조각(같은 점포 무게)
 #   3) 연령 비중: 지역 묶음 카드 연령 비중 × (상권 유동인구 연령 비중 ÷ 지역 유동인구 연령 비중), 20대 이상
@@ -3985,7 +3985,7 @@ def web_extra(cfg: dict, log=print, direct_tables: dict | None = None) -> dict:
 #   gg_panel     (시, 업종[, 시간대·연령대]) × 날 분석 칸 (빈 날 0원, 빈 날이 많은 칸 제외, y = log 매출)
 # ==============================================================================================================
 GG_DAY_TERMS = ["warning_rain", "rain_next", "is_offday", "weak_rain", "heat_offday"]    # 이상기상 밖의 날 단위 항 (0/1)
-GG_EXTRA = ["rain_prev", "heat_spell_n", "heat_spell_2plus", "tropical_night", "sunshine_day"]   # 경기 검정 K8~K12에 쓰는 날 단위 항 (사전 등록 11.9절)
+GG_EXTRA = ["rain_prev", "heat_spell_n", "heat_spell_2plus", "tropical_night", "sunshine_day"]   # 경기 검정 K8~K12에 쓰는 날 단위 항 (04 노트북 3절)
 
 
 def gg_weather(cfg: dict) -> pd.DataFrame:
@@ -4023,7 +4023,7 @@ def gg_weather(cfg: dict) -> pd.DataFrame:
     lo, hi = get(cfg, "weather.derived.weak_rain_mm")
     wd["weak_rain"] = wd["rain_sum_day"].ge(lo) & wd["rain_sum_day"].lt(hi)
     wd["heat_offday"] = wd["heat"] & wd["is_offday"]
-    # 대회 가설을 경기에서 검정할 때 쓰는 항 (preregistration.md 11.9절). 정의는 메인 day_indicators·hourly_features와 같다
+    # 대회 가설을 경기에서 검정할 때 쓰는 항 (04 노트북 3절). 정의는 메인 day_indicators·hourly_features와 같다
     wd["rain_prev"] = wd.groupby("region")["rain"].shift(1, fill_value=False).astype(bool)     # 전날 강수일 (H4)
     wd["day_idx"] = (wd["date"] - wd["date"].min()).dt.days                                  # 전체 기간 날 번호 (폭염 기간 순번을 셀 때만 씀)
     wd["heat_pos"] = event_runs(wd, "heat")[1]                                               # 폭염 기간의 몇 번째 날 (H3)
@@ -4156,7 +4156,7 @@ def gg_panel(cfg: dict, src: pd.DataFrame, keys: list[str], cal: pd.DataFrame, w
 
 
 # 경기 검정 (8-2절과 같은 방식. settings.md hypotheses.continuous). (경기 검정, 대회 가설) 순서쌍
-#   K1~K12는 사전 등록 11절에 적은 번호, "사후"는 그 뒤에 더한 것이다. 확인됨·확인 안 됨 판정은 하지 않는다.
+#   K1~K12는 결과를 보기 전에 적은 번호, "사후"는 그 뒤에 더한 것이다. 확인됨·확인 안 됨 판정은 하지 않는다.
 #   대회 가설이 hypotheses.continuous.skipped에 든 경기 검정(K2·K7·K8·K10, 사후 H7·N4)은 0/1 항 그대로 돌린다 (gg_event_term_all)
 GG_CONTINUOUS_TESTS = [("K1", MAIN_RAIN), ("사후", MAIN_TEMP), ("K3", "N7"), ("K4", "H2-R"), ("K5", "H2-H"), ("K6", "N1"), ("K9", "H4"),
                        ("K11", "N3a"), ("K12", "N9"), ("사후", "H1a"), ("사후", "H1b"), ("사후", "N10")]
@@ -4295,7 +4295,7 @@ def gg_test_list(cfg: dict) -> pd.DataFrame:
     """
     경기 자료의 검정 목록 표를 만듦 (04·06 노트북)
     입력: cfg 설정(hypotheses.continuous.read_at)
-    출력: 표 (경기 검정마다 한 행, 연속값 검정 다음에 0/1 검정) — 경기 검정(K1~K12 = 사전 등록 11절 번호, 사후 = 그 뒤에 더한 것), 대회 가설, 가설 항,
+    출력: 표 (경기 검정마다 한 행, 연속값 검정 다음에 0/1 검정) — 경기 검정(K1~K12 = 결과를 보기 전에 적은 번호, 사후 = 그 뒤에 더한 것), 대회 가설, 가설 항,
        넣은 방법, 읽는 기준, 방향, 종류, 검정하는 문장, 처음 적은 문장에서 달라지는 점
     알고리즘
     1. GG_CONTINUOUS_TESTS마다 대회 가설의 연속값 정보와 문장을 적음
