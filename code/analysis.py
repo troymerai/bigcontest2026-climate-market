@@ -4,7 +4,7 @@
    1 달력                          2 날씨 표와 이상기상 판정          3 카드 매출 배열과 빈 날 처리
    4 여러 검정의 p값 보정(BH)       5 그림 도구                        6 가설 항이 작동하는 날
    7 분석 칸, 흡수 회귀, 부트스트랩, 교차검증                          8 가설 검정의 재료 (8-2 날씨 연속값으로 보는 가설 검정)
-   9 기준 기온과 보조 표            10 평상시 날과 분할표
+   9 기준 기온과 보조 표            10 평상시 날과 분할표              11 이상기상 도중 매출이 평소와 달랐던 조합
   13 상권 추정 (13-2 팀 모형으로 내는 효과)                            14 상권 정의 목록과 웹페이지 내보내기
   15 경기 자료 (달력, 날씨와 이상기상, 분석 칸)
 
@@ -2036,6 +2036,256 @@ def split_table(cfg: dict) -> pd.DataFrame:
     for k in ("date", "week_start"):
         t[k] = t[k].dt.strftime("%Y-%m-%d")
     return t[["data", "date", "year", "dow", "week_start", "cv_fold", "holdout"]]
+
+
+# ==============================================================================================================
+# 11. 이상기상 도중 매출이 평소와 달랐던 조합 (이벤트 스터디, 보조)
+#   settings.md의 weather.episode(에피소드), baseline(평소 매출), normalization.event_study, screening(조합 수준, 검정, 고르는 기준)을 쓴다.
+#   시점 단위는 weather.episode.unit이다: 메인 설정은 하루(day), 민감도 설정 time_unit_slot6h는 6시간 구간(slot6h)
+#   1) 에피소드: 같은 이상기상이 이어진 시점 묶음. 앞뒤 window개 시점을 직전·직후로 붙인다
+#   2) 평소 매출: 칸마다 같은 요일·같은 시간대의 앞뒤 n_week주 가운데 평상시 시점(이상기상·공휴일이 아닌 시점) 매출의 중앙값
+#   3) 평소 대비 차이: log(1 + 매출) − log(1 + 평소 매출). 칸마다 평상시 시점 차이의 중앙값을 0으로 맞춘다
+#   4) 칸마다 에피소드별 평균 차이로 단일표본 t검정을 하고, 조합 수준마다 BH 보정한다
+#   칸은 가설 검정과 같다(long_panel: 법인·분석 제외 업종 빼고, 10대와 빈 날이 많은 칸(6시간 구간이면 칸 × 시간대) 뺌).
+#   결과는 모두 탐색적이고 가설 판단에 쓰지 않는다
+# ==============================================================================================================
+def screening_episodes(cfg: dict, flags: pd.DataFrame) -> pd.DataFrame:
+    """
+    이상기상 에피소드마다 직전·도중·직후 시점(날 또는 6시간 구간)을 냄
+    입력: cfg 설정(settings.md: weather.episode.events의 use_in_episodes, weather.episode.link, weather.missing.no_row_bucket) /
+       flags 이상기상 판정(Weather.flags(weather.episode.unit), 지역 × 날[× 구간], region·day_idx·[slot_idx]·wx_row·이벤트 참·거짓 열)
+    출력: 표 (에피소드 × 시점 행) — region, event, episode(지역·이상기상 안에서 1부터), phase("pre" 직전·"during" 도중·"post" 직후),
+       day_idx, slot_idx(일 단위면 0)
+    알고리즘
+    1. 지역마다 기상 행이 있는 시점만 시간 순(day_idx, slot_idx)으로 늘어놓고 순번을 매김 (기상 행이 없는 시점은 순번에서 건너뜀)
+    2. use_in_episodes가 참인 이상기상마다, 그 시점이 참이고 앞 gap개 순번이 모두 거짓이면 새 에피소드를 시작함
+    3. 에피소드의 첫·마지막 참인 시점 사이를 도중, 그 앞뒤 window개 순번을 직전·직후로 둠 (기간 밖은 뺌)
+    4. drop_overlapping_prepost가 참이면 직전·직후 가운데 같은 이상기상이 참인 시점을 뺌
+    """
+    assert get(cfg, "weather.missing.no_row_bucket") == "not_normal_skip"
+    gap = get(cfg, "weather.episode.link.gap")
+    window = get(cfg, "weather.episode.link.window")
+    drop_overlap = get(cfg, "weather.episode.link.drop_overlapping_prepost")
+    events = [name for name, ev in get(cfg, "weather.episode.events").items() if ev.get("use_in_episodes")]
+    if "slot_idx" not in flags:
+        flags = flags.assign(slot_idx=0)
+    rows = []
+    for region in flags["region"].unique():
+        points = flags[flags["region"].eq(region) & flags["wx_row"]].sort_values(["day_idx", "slot_idx"])
+        day_of_position = points["day_idx"].to_numpy()
+        slot_of_position = points["slot_idx"].to_numpy()
+        n_points = len(points)
+        for event in events:
+            on = points[event].to_numpy(bool)
+            recent_on = np.zeros(n_points, dtype=bool)          # 앞 gap개 순번 가운데 참인 시점이 있는지
+            for k in range(1, gap + 1):
+                recent_on[k:] |= on[:-k]
+            episode_of_position = np.cumsum(on & ~recent_on)
+            for episode in np.unique(episode_of_position[on]):
+                positions = np.where(on & (episode_of_position == episode))[0]
+                start, end = positions.min(), positions.max()
+                spans = [("pre", range(start - window, start)), ("during", range(start, end + 1)),
+                         ("post", range(end + 1, end + 1 + window))]
+                for phase, span in spans:
+                    for position in span:
+                        if not 0 <= position < n_points:
+                            continue
+                        if phase != "during" and drop_overlap and on[position]:
+                            continue
+                        rows.append({"region": region, "event": event, "episode": int(episode), "phase": phase,
+                                     "day_idx": int(day_of_position[position]), "slot_idx": int(slot_of_position[position])})
+    return pd.DataFrame(rows, columns=["region", "event", "episode", "phase", "day_idx", "slot_idx"])
+
+
+def screening_residuals(cfg: dict, cal: pd.DataFrame, keys: list[str], flags: pd.DataFrame, rows: pd.DataFrame) -> pd.DataFrame:
+    """
+    칸 × 시점(날 또는 6시간 구간)마다 평소 매출과 평소 대비 차이를 냄
+    입력: cfg 설정(settings.md: weather.episode.unit, baseline, normalization.event_study, card) / cal 달력(184일) /
+       keys 칸 키 열 목록(예: region, industry, sex) / flags 이상기상 판정(Weather.flags(weather.episode.unit), any_ev·wx_row 열) /
+       rows 카드 행(analysis_rows)
+    출력: 표 (칸 × 시점 행) — keys 열, slot_idx(일 단위면 0), day_idx, amount(원, 관측 기간 밖은 빈 값), normal(평상시 시점),
+       baseline(평소 매출 원, 참고 시점이 모자라면 빈 값), resid(평소 대비 차이, log 단위, 칸의 평상시 중앙값을 0으로 맞춘 값)
+    알고리즘
+    1. 평상시 시점 = 이상기상(any_ev)도 공휴일도 아니고 기상 행이 있는 시점
+    2. long_panel로 칸 × 시점 매출을 만듦 (10대와 빈 날이 많은 칸(6시간 구간이면 칸 × 시간대) 뺌, 빈 칸은 card.missing_cell_fill대로)
+    3. 칸 × 시간대마다 같은 요일 앞뒤 1~n_week주(최대 2 × n_week개 시점) 가운데 평상시이고 매출 값이 있는 시점을 참고 시점으로 모음
+    4. 참고 시점이 min_ref개 이상이면 그 매출의 baseline.stat(중앙값)을 평소 매출로 둠
+    5. 차이 = log(1 + 매출) − log(1 + 평소 매출)
+    6. 칸마다(모든 시간대를 함께) 평상시 시점 차이의 중앙값을 빼서 0으로 맞춤 (평상시 차이가 하나도 없는 칸은 모두 빈 값)
+    """
+    assert get(cfg, "baseline.method") == "same_dow_same_slot_weeks"
+    assert get(cfg, "normalization.event_study") == "log1p_ratio_to_baseline"
+    assert get(cfg, "baseline.normal_excludes") == ["any_event", "holiday"]
+    assert get(cfg, "baseline.no_normal_resid") == "all_na"
+    assert get(cfg, "baseline.center_on_normal_median")
+    unit = get(cfg, "weather.episode.unit")
+    n_week = get(cfg, "baseline.n_week")
+    min_ref = get(cfg, "baseline.min_ref")
+    summarize = {"median": np.nanmedian, "mean": np.nanmean}[get(cfg, "baseline.stat")]
+    point_keys = ["region", "day_idx"] + (["slot_idx"] if unit == "slot6h" else [])
+    points = flags.merge(cal[["day_idx", "is_holiday"]], on="day_idx")
+    points["normal"] = ~points["any_ev"] & ~points["is_holiday"] & points["wx_row"]
+    cells, _ = long_panel(cfg, cal, keys, points[point_keys + ["normal"]], rows=rows, unit=unit)
+    cells["normal"] = cells["normal"].fillna(False).astype(bool)
+    series = cells.set_index(keys + ["slot_idx", "day_idx"])          # 같은 시간대끼리 견준다 (일 단위면 slot_idx는 0 하나)
+    amount = series["amount"].unstack("day_idx").reindex(columns=cal["day_idx"])
+    is_normal = series["normal"].unstack("day_idx").reindex(index=amount.index, columns=cal["day_idx"]).fillna(False).to_numpy(bool)
+    values = amount.to_numpy(float)
+    normal_values = np.where(is_normal, values, np.nan)          # 평상시 시점의 매출만 참고 값이 된다
+    references = []
+    for weeks in [w for w in range(-n_week, n_week + 1) if w != 0]:
+        shift = 7 * weeks
+        reference = np.full_like(values, np.nan)
+        if shift > 0:
+            reference[:, :-shift] = normal_values[:, shift:]
+        else:
+            reference[:, -shift:] = normal_values[:, :shift]
+        references.append(reference)
+    references = np.stack(references)
+    n_ref = (~np.isnan(references)).sum(axis=0)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)          # 참고 값이 하나도 없는 시점의 경고 (그 자리는 빈 값이 된다)
+        baseline = np.where(n_ref >= min_ref, summarize(references, axis=0), np.nan)
+        resid = np.log1p(values) - np.log1p(baseline)
+    n_series, n_days = values.shape
+    out = amount.index.to_frame(index=False).loc[np.repeat(np.arange(n_series), n_days)].reset_index(drop=True)
+    out["day_idx"] = np.tile(amount.columns.to_numpy(), n_series)
+    out["amount"] = values.reshape(-1)
+    out["normal"] = is_normal.reshape(-1)
+    out["baseline"] = baseline.reshape(-1)
+    normal_resid = pd.Series(resid.reshape(-1)).where(out["normal"])
+    center = normal_resid.groupby([out[k] for k in keys]).transform("median")          # 칸의 모든 시간대를 함께 본 중앙값
+    out["resid"] = resid.reshape(-1) - center.to_numpy()          # center가 빈 값인 칸은 차이가 모두 빈 값
+    return out
+
+
+def screening_effects(cfg: dict, residuals: pd.DataFrame, episodes: pd.DataFrame, keys: list[str]) -> pd.DataFrame:
+    """
+    칸 × 이상기상 × 구간(직전·도중·직후)마다 평소 대비 평균 변화와 t검정 p값을 냄
+    입력: cfg 설정(settings.md: screening.test, screening.min_episodes_for_test) / residuals 칸 × 시점 차이(screening_residuals) /
+       episodes 에피소드 × 시점(screening_episodes) / keys 칸 키 열 목록(region 포함)
+    출력: 표 (칸 × 이상기상 × 구간 행) — keys 열, event, phase, n_episodes(차이가 있는 에피소드 수), effect(log 단위 평균), se,
+       p(빈 값 = 검정하지 않음), avg_baseline(에피소드 평균 평소 매출의 평균, 원/시점(일 또는 6시간 구간)), pct·pct_lo·pct_hi(평소 대비 %, 95% 구간)
+    알고리즘
+    1. 칸 × 시점 차이에 같은 지역·시점의 에피소드 시점을 붙임 (한 시점이 두 에피소드의 직후·직전에 함께 들 수 있음)
+    2. 칸 × 이상기상 × 에피소드 × 구간마다 차이와 평소 매출의 평균을 냄 (차이가 모두 빈 값이면 뺌)
+    3. 칸 × 이상기상 × 구간마다 에피소드 평균들의 평균, 표준오차(표준편차 / √에피소드 수)를 냄
+    4. 에피소드가 min_episodes_for_test개 이상이고 값이 모두 같지 않으면 평균이 0인지 단일표본 t검정(자유도 = 에피소드 수 − 1)
+    5. (exp(평균) − 1) × 100 %로 바꾸고, 95% 구간도 같은 t분포로 냄
+    """
+    assert get(cfg, "screening.test") == "one_sample_t_on_episode_means"
+    min_episodes = get(cfg, "screening.min_episodes_for_test")
+    joined = residuals.merge(episodes, on=["region", "day_idx", "slot_idx"])
+    per_episode = (joined.groupby(keys + ["event", "episode", "phase"], observed=True)
+                   .agg(resid=("resid", "mean"), baseline=("baseline", "mean")).reset_index())
+    per_episode = per_episode[np.isfinite(per_episode["resid"])]
+    effects = (per_episode.groupby(keys + ["event", "phase"], observed=True)
+               .agg(n_episodes=("resid", "size"), effect=("resid", "mean"), sd=("resid", "std"), avg_baseline=("baseline", "mean"))
+               .reset_index())
+    n_episodes = effects["n_episodes"].to_numpy(float)
+    dof = np.maximum(n_episodes - 1, 1)
+    effects["se"] = effects["sd"] / np.sqrt(n_episodes)
+    testable = (n_episodes >= min_episodes) & (effects["sd"] > 0).to_numpy()
+    with np.errstate(divide="ignore", invalid="ignore"):
+        t_value = (effects["effect"] / effects["se"]).to_numpy()
+    effects["p"] = np.where(testable, 2 * stats.t.sf(np.abs(t_value), dof), np.nan)
+    half_width = stats.t.ppf(0.975, dof) * effects["se"]
+    effects["pct"] = (np.exp(effects["effect"]) - 1) * 100
+    effects["pct_lo"] = (np.exp(effects["effect"] - half_width) - 1) * 100
+    effects["pct_hi"] = (np.exp(effects["effect"] + half_width) - 1) * 100
+    return effects.drop(columns="sd")
+
+
+def screening_all(cfg: dict, cal: pd.DataFrame, W, log=print) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """
+    조합 수준마다 칸 × 이상기상 × 구간의 평소 대비 변화를 내고 수준 안에서 BH 보정함
+    입력: cfg 설정(settings.md: weather.episode.unit, screening.levels, screening.multiple_testing) / cal 달력(184일) /
+       W 기상 표 묶음(Weather, cfg와 같은 설정으로 만든 것) / log 진행 출력 함수
+    출력: (결과 표 (수준 × 칸 × 이상기상 × 구간 행) — level, region, industry, sex, age(그 수준에 없는 키는 빈 값), event, phase, n_episodes,
+       effect, se, p, q, avg_baseline(원/시점), pct·pct_lo·pct_hi(%), 에피소드 표(screening_episodes))
+    알고리즘
+    1. weather.episode.unit(day 또는 slot6h) 단위의 이상기상 판정으로 에피소드를 만듦
+    2. 분석 대상 업종의 카드 행(analysis_rows)을 한 번 읽음
+    3. screening.levels의 수준마다 칸 키로 차이(screening_residuals)와 효과(screening_effects)를 냄
+    4. 수준 안의 모든 p값(지역·이상기상·구간 전부)을 BH로 보정해 q를 붙이고 수준 표를 이어 붙임
+    """
+    unit = get(cfg, "weather.episode.unit")
+    assert unit in ("day", "slot6h")
+    assert get(W.cfg, "weather.episode.unit") == unit, "W를 cfg와 같은 설정으로 만들어야 한다"
+    assert get(cfg, "screening.multiple_testing.method") == "BH"
+    flags = W.flags(unit)
+    episodes = screening_episodes(cfg, flags)
+    rows = analysis_rows(cfg)
+    tables = []
+    for level, keys in get(cfg, "screening.levels").items():
+        started = time.time()
+        residuals = screening_residuals(cfg, cal, keys, flags, rows)
+        effects = screening_effects(cfg, residuals, episodes, keys)
+        effects["q"] = bh(effects["p"].to_numpy())
+        tables.append(effects.assign(level=level))
+        n_cells = residuals.groupby(keys, observed=True).ngroups
+        log(f"  {level}: 칸 {n_cells}개, 결과 {len(effects)}행 ({time.time() - started:.0f}초)")
+    columns = ["level", "region", "industry", "sex", "age", "event", "phase", "n_episodes", "effect", "se", "p", "q",
+               "avg_baseline", "pct", "pct_lo", "pct_hi"]
+    return pd.concat(tables, ignore_index=True).reindex(columns=columns), episodes
+
+
+def screening_hits(cfg: dict, results: pd.DataFrame, ignore_q: bool = False) -> pd.DataFrame:
+    """
+    이상기상 도중 매출이 평소와 달랐던 조합을 고름
+    입력: cfg 설정(settings.md: screening.hit_levels, screening.hits, screening.multiple_testing.q, weather.episode.events의 role) /
+       results 결과 표(screening_all) / ignore_q 참이면 q 기준을 빼고 고름 (기준을 통과한 조합이 없는 지역을 참고로 볼 때)
+    출력: 표 (고른 조합 행, q 작은 순) — results 열 그대로
+    알고리즘
+    1. hit_levels 수준의 hits.phase(도중) 행만 남김
+    2. 통제 변수(role = control)인 이상기상은 효과를 해석하지 않으므로 뺌
+    3. 에피소드 min_episodes개 이상, 평소 매출 min_avg_baseline_won원(시점당) 이상, q < multiple_testing.q(ignore_q면 빼고), |변화| min_abs_pct% 이상인 행만 남김
+    4. q가 작은 순으로 정렬함
+    """
+    rule = get(cfg, "screening.hits")
+    control_events = [name for name, ev in get(cfg, "weather.episode.events").items() if ev.get("role") == "control"]
+    keep = results["level"].isin(get(cfg, "screening.hit_levels"))
+    keep &= results["phase"].eq(rule["phase"])
+    keep &= ~results["event"].isin(control_events)
+    keep &= results["n_episodes"].ge(rule["min_episodes"])
+    keep &= results["avg_baseline"].ge(rule["min_avg_baseline_won"])
+    if not ignore_q:
+        keep &= results["q"].lt(get(cfg, "screening.multiple_testing.q"))
+    keep &= results["pct"].abs().ge(rule["min_abs_pct"])
+    return results[keep].sort_values("q", kind="stable").reset_index(drop=True)
+
+
+def screening_forest(rows: pd.DataFrame, title: str, subtitle: str = ""):
+    """
+    조합마다 평소 대비 변화와 95% 구간을 가로 점·선으로 그림
+    입력: rows 그릴 행(위에서 아래 순서) — label(줄 이름), pct·pct_lo·pct_hi(평소 대비 %) / title 그림 제목 / subtitle 제목 아래 설명
+    출력: matplotlib Figure (줄마다 점 하나, 감소 파랑·증가 빨강, x축 = 평소 대비 변화 %)
+    알고리즘
+    1. 줄 수에 맞춰 그림 높이를 정함
+    2. 줄마다 95% 구간 선과 평균 점을 감소·증가 색으로 그림
+    3. 0% 세로선, 줄 이름, 범례(그림에 있는 방향만), 제목을 붙임
+    """
+    n_rows = len(rows)
+    fig, ax = plt.subplots(figsize=(9, 1.6 + 0.26 * n_rows))
+    y = np.arange(n_rows)[::-1]                                # 첫 행이 맨 위
+    is_down = rows["pct"].to_numpy() < 0
+    colors = np.where(is_down, COLORS["down"], COLORS["up"])
+    directions = []
+    if is_down.any():
+        directions.append(("감소", COLORS["down"], "점"))
+    if (~is_down).any():
+        directions.append(("증가", COLORS["up"], "점"))
+    ax.hlines(y, rows["pct_lo"], rows["pct_hi"], colors=colors, lw=1.2)
+    ax.scatter(rows["pct"], y, c=colors, s=28, zorder=3)
+    ax.axvline(0, color="0.4", lw=0.8)
+    ax.set_yticks(y, rows["label"], fontsize=8)
+    ax.set_ylim(-0.7, n_rows - 0.3)
+    ax.set_xlabel("평소 대비 변화 (%)")
+    ax.grid(axis="x", alpha=0.3)
+    ax.legend(handles=legend_items(directions), loc="lower right", fontsize=8)
+    ax.set_title(title + ("\n" + subtitle if subtitle else ""), fontsize=10, loc="left")
+    fig.tight_layout()
+    return fig
 
 
 # ==============================================================================================================
