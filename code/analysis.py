@@ -2513,7 +2513,7 @@ def team_group_curves(rows: pd.DataFrame, bmap: pd.DataFrame, cell_curves: dict)
     출력: dict {(지역, 웹 업종 묶음 또는 "전체"): 배열} — 배열 모양은 cell_curves와 같음, 값은 log 비율
     알고리즘
     1. 지역 × 묶음 매출(원, 7~12월 합)을 모음
-    2. 묶음 = 그 묶음이 든 분석 업종(KSIC 소분류)의 값 (분석 업종 밖 묶음과 상권 추정 제외 업종은 넣지 않음, 화면은 추정 불가)
+    2. 묶음 = 그 묶음이 든 분석 업종(KSIC 소분류)의 값 (분석 업종 밖 묶음과 상권 추정 제외 업종은 넣지 않음)
     3. 지역 "전체" = log(Σ 묶음 매출 × exp(log 비율) ÷ Σ 묶음 매출) (값이 있는 묶음만. 효과(%)를 매출로 가중 평균한 것과 같음)
     """
     sold = rows.merge(bmap[["industry", "bundle"]], on="industry")
@@ -2579,7 +2579,6 @@ RESULT_DIRS = {"data": "01_자료_살펴보기", "weather": "02_이상기상_정
                "sensitivity": "06_예측_성능_점검", "market_def": "07_상권_정의", "market": "08_상권_취약도와_피해_추정",
                "web": "09_웹페이지_데이터_만들기"}
 METHOD_KR = {"greedy_cluster": "밀집 중심"}   # 상권 정의의 이름 (밀집 중심 하나)
-WEB_OTHER = "상권 추정 제외 업종"
 
 
 def rpath(key: str, name: str):
@@ -2651,21 +2650,34 @@ def _records(df: pd.DataFrame, cols: list[str] | None = None, digits: int = 4) -
     return _jsonable(d.to_dict("records"))
 
 
-def web_group_names(cfg: dict, bmap: pd.DataFrame) -> dict:
+def web_model_groups(cfg: dict, bmap: pd.DataFrame, fitted: dict) -> list[str]:
+    """
+    웹 업종 묶음 목록을 정함 (web.groups = model_industries)
+    입력: cfg 설정(web.groups) / bmap 카드 업종 → 묶음(bundles.csv) / fitted 팀 모형(team_effect_model, train의 ksic_group = 분석 업종의 KSIC 소분류)
+    출력: 묶음 목록 (이름 순) — KSIC 소분류가 분석 업종 13개에 드는 묶음 15개 (종합 소매업 471은 세 묶음)
+    알고리즘
+    1. 팀 모형 학습 행의 KSIC 소분류를 모음
+    2. 빈 값이 아닌 묶음 가운데 묶음의 소분류(묶음 이름의 "-" 앞)가 그 안에 드는 것만 남김
+    """
+    assert get(cfg, "web.groups") == "model_industries"
+    model_ksic_groups = set(fitted["train"]["ksic_group"].astype(str))
+    all_bundles = sorted(set(bmap["bundle"]) - {""})
+    return [bundle for bundle in all_bundles if bundle.split("-")[0] in model_ksic_groups]
+
+
+def web_group_names(cfg: dict, groups: list[str]) -> dict:
     """
     웹 업종 묶음의 화면 이름을 만듦
-    입력: cfg 설정(ksic.groups, market_area.no_store_card_industries) / bmap 카드 업종 → 묶음(bundles.csv)
-    출력: dict {묶음: 이름} — 소분류 묶음 "코드 이름", 나눈 471 묶음 "471 종합 소매업: 편의점" 식, 마지막에 상권 추정 제외 업종 묶음
+    입력: cfg 설정(ksic.groups) / groups 웹 업종 묶음 목록(web_model_groups)
+    출력: dict {묶음: 이름} — 소분류 묶음 "코드 이름", 나눈 471 묶음 "471 종합 소매업: 편의점" 식
     알고리즘
-    1. 빈 값이 아닌 묶음마다 소분류 코드의 KSIC 이름을 붙이고, 나눈 묶음은 뒤 이름을 덧붙임
-    2. 상권 추정 제외 업종 묶음 이름에 업종 수를 적어 더함
+    1. 묶음마다 소분류 코드의 KSIC 이름을 붙이고, 나눈 묶음은 뒤 이름을 덧붙임
     """
     names = get(cfg, "ksic.groups")
     out = {}
-    for b in sorted(set(bmap["bundle"]) - {""}):
+    for b in groups:
         code = b.split("-")[0]
         out[b] = f"{code} {names[code]}" + (f": {b.split('-', 1)[1]}" if "-" in b else "")
-    out[WEB_OTHER] = WEB_OTHER + f" (백화점·쇼핑몰 등 {len(get(cfg, 'market_area.no_store_card_industries'))}개)"
     return out
 
 
@@ -2844,15 +2856,15 @@ def _web_dong_pieces(cfg: dict, pieces: pd.DataFrame, dong_markets: pd.DataFrame
 def web_data(cfg: dict, X: dict) -> dict:
     """
     웹페이지 데이터 사전(web/data/data.js의 내용, 날짜로 보기 화면 하나)을 만듦
-    입력: cfg 설정(market_area, web, weather.stations 등) / X web_extra(cfg) 결과(행정동 층·상권 조각, 곡선 표, 더미 필드)
-    출력: dict (JSON용) — meta(기간·금액 단위 만 원·화면 필드와 모형 이름·재생·지도 설정), days(184일 날짜), regions, groups(웹 업종 묶음),
+    입력: cfg 설정(market_area, web, weather.stations 등) / X web_extra(cfg) 결과(웹 업종 묶음, 행정동 층·상권 조각, 곡선 표, 더미 필드)
+    출력: dict (JSON용) — meta(기간·금액 단위 만 원·화면 필드와 모형 이름·재생·지도 설정), days(184일 날짜), regions, groups(웹 업종 묶음 15개),
        weather(지역 → 날마다 일최고기온 ℃·일강수량 mm·1시간 최대 mm·폭염일·강수일·강한 비·쉬는 날 0/1), region_daily(지역 → 묶음 → 날마다 만 원),
        markets(상권 경계·구성·지역 전체 지도용 테두리 outlines), dongs(행정동 경계·구성·상권 조각 pieces), stores(지역 → 점포 경위도 × 10만·행정동 번호), stations, curves
     알고리즘
     1. 02 노트북 날씨 표로 지역마다 날마다 기온·강수·이상기상·쉬는 날 목록을 만듦
-    2. 카드 행을 웹 업종 묶음(상권 추정 제외 업종 포함)으로 나눠 지역 날마다 매출(만 원)을 만듦
+    2. 카드 행 가운데 웹 업종 묶음(X web_groups)에 드는 행만 묶음별 지역 날마다 매출(만 원)로 만듦
     3. 상권 화면 이름(web_market_labels)을 정하고, 상권(08 노트북의 구성)과 행정동(X의 구성)의 경계·구성을 _web_units로,
-       지역 전체 지도용 상권 테두리를 web_market_outlines로, 행정동 안 상권 조각을 _web_dong_pieces로 만듦
+       지역 전체 지도용 상권 테두리를 web_market_outlines로, 행정동 안 상권 조각을 _web_dong_pieces로 만듦 (구성과 조각 몫은 웹 업종 묶음만)
     4. 상가정보 main_snapshot 점포의 경위도와 행정동 번호(dongs.markets_geo의 순서, 행정동 확대 화면의 점포 점), 지하철·철도역(web_stations), 곡선 표(_web_curves)를 붙임
     5. 화면 필드와 모형 이름을 적고 _jsonable로 바꿈
     """
@@ -2869,22 +2881,27 @@ def web_data(cfg: dict, X: dict) -> dict:
                            **{k: q[k].astype(int).tolist() for k in ["heat", "rain", "rain_strong", "is_offday"]}}
     # 2) 지역 날마다 실제 매출: 웹 업종 묶음 (만 원)
     bmap = X["bmap"]
-    group_names = web_group_names(cfg, bmap)
+    web_groups = X["web_groups"]
+    group_names = web_group_names(cfg, web_groups)
     sold = X["rows"].merge(bmap[["industry", "bundle"]], on="industry").merge(cal[["date", "day_idx"]], on="date")
-    sold["web_group"] = sold["bundle"].replace("", WEB_OTHER)
+    sold = sold[sold["bundle"].isin(web_groups)]
     region_daily = {}
     for region, in_region in sold.groupby("region"):
-        by_group = in_region.groupby(["web_group", "day_idx"])["amount"].sum()
+        by_group = in_region.groupby(["bundle", "day_idx"])["amount"].sum()
         region_daily[region] = {group: (by_group.loc[group].reindex(range(len(cal)), fill_value=0) / 1e4).round().astype(int).tolist()
-                                for group in sorted(in_region["web_group"].unique())}
-    # 3) 상권(밀집 중심, 08 노트북)과 행정동 층·상권 조각
+                                for group in sorted(in_region["bundle"].unique())}
+    # 3) 상권(밀집 중심, 08 노트북)과 행정동 층·상권 조각. 구성과 조각 몫은 웹 업종 묶음만
     definition = market_definitions(cfg)["main"]
     market_tables = market_set_tables(cfg, "main", definition["main"])
+    market_comp = market_tables["composition"]
+    market_comp = market_comp[market_comp["bundle"].isin(web_groups)]
+    dong_comp = X["dong_comp"][X["dong_comp"]["bundle"].isin(web_groups)]
+    dong_pieces = X["pieces"][X["pieces"]["bundle"].isin(web_groups)]
     labels = web_market_labels(cfg, market_tables["markets"], X["dong_stores"], X["dong_markets"])
-    markets = {"label": get(cfg, "web.market_names")["main"], **_web_units(cfg, market_tables["markets"], market_tables["composition"], "market", labels),
+    markets = {"label": get(cfg, "web.market_names")["main"], **_web_units(cfg, market_tables["markets"], market_comp, "market", labels),
                "outlines": web_market_outlines(cfg, market_tables["markets"])}
-    dongs = _web_units(cfg, X["dong_markets"], X["dong_comp"], "dong")
-    dongs["pieces"] = _web_dong_pieces(cfg, X["pieces"], X["dong_markets"], market_tables["markets"], labels)
+    dongs = _web_units(cfg, X["dong_markets"], dong_comp, "dong")
+    dongs["pieces"] = _web_dong_pieces(cfg, dong_pieces, X["dong_markets"], market_tables["markets"], labels)
     # 4) 점포 경위도 × 10만(정수)과 행정동 번호 (dongs.markets_geo.features의 순서). 행정동 경계에 없는 점포는 −1
     stores_table = processed("stores06")
     stores_table = stores_table[stores_table["snapshot"].eq(snap)].sort_values(["region"], kind="stable").reset_index(drop=True)
@@ -2910,7 +2927,7 @@ def web_data(cfg: dict, X: dict) -> dict:
                  "generator": "notebooks/09_웹페이지_데이터_만들기.ipynb, code/analysis.py web_extra·web_data",
                  "curve_missing_cells": X["curve_missing_cells"], "date_view": get(cfg, "web.date_view"), "map": get(cfg, "web.map")},
         "days": days, "regions": regions,
-        "groups": [{"id": k, "name": v, "market": k != WEB_OTHER} for k, v in group_names.items()],
+        "groups": [{"id": k, "name": v} for k, v in group_names.items()],
         "weather": weather, "region_daily": region_daily, "markets": markets, "dongs": dongs, "stores": stores,
         "stations": web_stations(cfg, X["dong_markets"]), "curves": curves,
     })
@@ -3108,10 +3125,12 @@ def web_extra(cfg: dict, log=print, curve_tables: dict | None = None) -> dict:
     """
     웹페이지(날짜로 보기)에 필요한 계산을 모두 함 (09 노트북, 앞 노트북 결과·전처리 결과·팀 공유 표를 읽음)
     입력: cfg 설정 / log 진행 출력 함수 / curve_tables 미리 계산한 표 {"curves"}(주면 계산 대신 씀)
-    출력: dict — cal, rows, bmap, dong_markets·dong_stores·dong_comp·dong_region(행정동 층), pieces(행정동 안 상권 조각 × 묶음 몫),
-       weather_refs(기준값·격자), curves(곡선 표: 일최고기온·일강수량 × 지역 × 웹 업종 묶음), curve_missing_cells, dummy_fields, seconds(걸린 초)
+    출력: dict — cal, rows, bmap, web_groups(웹 업종 묶음 15개), dong_markets·dong_stores·dong_comp·dong_region(행정동 층, 모든 묶음),
+       pieces(행정동 안 상권 조각 × 묶음 몫, 모든 묶음), weather_refs(기준값·격자), curves(곡선 표: 일최고기온·일강수량 × 지역 × 웹 업종 묶음),
+       curve_missing_cells(곡선 값이 없는 지역 × 웹 업종 묶음 칸), dummy_fields, seconds(걸린 초)
     알고리즘
-    1. 달력·카드 행·묶음표·점포·기상 표를 준비하고 04 노트북이 저장한 팀 모형(HGAM)을 읽음
+    1. 달력·카드 행·묶음표·점포·기상 표를 준비하고 04 노트북이 저장한 팀 모형(HGAM)을 읽음.
+       웹 업종 묶음 = KSIC 소분류가 팀 모형의 분석 업종에 드는 묶음 (web_model_groups)
     2. 행정동 층: 지역 → 행정동 몫(배분 규칙, 08·11 노트북과 같은 함수)과 추정 매출을 만듦
     3. 곡선 표: 일최고기온 격자와 일강수량 격자에서 따로 지역 × 웹 업종 묶음 효과와 부트스트랩 95% 구간을 냄
        (기준 = 프리셋 폭염 효과의 기준 기온·0mm, 실패하면 그 필드만 더미), 추정 불가 칸을 적음
@@ -3126,6 +3145,7 @@ def web_extra(cfg: dict, log=print, curve_tables: dict | None = None) -> dict:
     store_bundles = market_store_bundles(cfg, stores)
     dx = day_x_table(cfg, Weather(cfg, cal), cal)
     fitted = team_effect_model(cfg)
+    web_groups = web_model_groups(cfg, bmap, fitted)
     # 2) 행정동 층 (08 노트북의 상권 추정과 같은 규칙. 지역 → 행정동 몫은 11 노트북과 같은 함수)
     dong_markets, dong_stores = dong_units(cfg, stores)
     dong_comp, dong_region = dong_composition(cfg, rows, bmap, store_bundles, dong_stores, dong_markets)
@@ -3134,7 +3154,7 @@ def web_extra(cfg: dict, log=print, curve_tables: dict | None = None) -> dict:
     refs = web_weather_refs(cfg, dx, cal, fitted)
     ext = curve_tables or {}
     dummy_fields = []
-    groups = sorted(set(bmap["bundle"]) - {""}) + [WEB_OTHER, WEB_ALL]
+    groups = web_groups + [WEB_ALL]
     regions = list(get(cfg, "weather.stations"))
     grids = (("tmax_day", "temp_grid"), ("rain_sum_day", "rain_grid"))
     if "curves" in ext:
@@ -3158,7 +3178,7 @@ def web_extra(cfg: dict, log=print, curve_tables: dict | None = None) -> dict:
     # 4) 행정동 안 상권 조각의 몫 (행정동 확대 화면)
     pieces = dong_piece_shares(cfg, bmap, store_bundles, dong_stores, dong_comp)
     log(f"  행정동 안 상권 조각: {pieces[['dong_id', 'market_id']].drop_duplicates().shape[0]}개, {time.time() - started:.0f}초")
-    return {"cal": cal, "rows": rows, "bmap": bmap, "dong_markets": dong_markets, "dong_stores": dong_stores, "dong_comp": dong_comp,
+    return {"cal": cal, "rows": rows, "bmap": bmap, "web_groups": web_groups, "dong_markets": dong_markets, "dong_stores": dong_stores, "dong_comp": dong_comp,
             "dong_region": dong_region, "pieces": pieces, "weather_refs": refs, "curves": CT, "curve_missing_cells": missing_cells,
             "dummy_fields": dummy_fields, "seconds": time.time() - started}
 

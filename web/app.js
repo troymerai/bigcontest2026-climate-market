@@ -13,7 +13,6 @@ window.addEventListener("error", (e) => {   // 스크립트 오류를 화면에 
 const D = window.WEB_DATA;
 const DAYS = D.days;
 const N_DAYS = DAYS.length;
-const OTHER = D.groups.find((g) => !g.market).id;          // 상권 추정 제외 업종 묶음
 const GROUP_IDS = D.groups.map((g) => g.id);
 const GROUP_NAME = Object.fromEntries(D.groups.map((g) => [g.id, g.name]));
 const CURVES = D.curves;
@@ -99,8 +98,8 @@ function featuresOf(layer, region) {
 const isDong = (id) => String(id).includes("_dong_");
 const compositionOf = (id) => (isDong(id) ? DONGS : MARKETS).market_comp[id] || {};
 const unitName = (id) => featureById[id]?.properties.name || id;
-function dominantIndustry(marketId) {   // 상권 전체에서 점포가 가장 많은 업종 묶음 (상권 추정 제외 업종은 빼고)
-  const entries = Object.entries(MARKETS.market_comp[marketId] || {}).filter(([g, c]) => c.n > 0 && g !== OTHER);
+function dominantIndustry(marketId) {   // 상권 전체에서 점포가 가장 많은 업종 묶음 (분석 업종 안에서)
+  const entries = Object.entries(MARKETS.market_comp[marketId] || {}).filter(([, c]) => c.n > 0);
   entries.sort((a, b) => b[1].n - a[1].n || a[0].localeCompare(b[0]));
   return entries.length ? entries[0][0] : null;
 }
@@ -545,7 +544,7 @@ function drawDetail(svgId, view) {
 
 // ------------------------------------------------------------------ 업종 상세 카드: 구성 막대, 점포·매출 비중, 업종별 그날·바꾼 날씨 매출, 상권 목록
 function countsOf(unitId) { return Object.fromEntries(Object.entries(compositionOf(unitId)).map(([g, c]) => [g, c.n || 0])); }   // 업종 묶음별 점포 수
-function detailRows(counts, values) {   // values: {묶음: {base, change}} 만 원/일. 값이 없는 묶음은 모형 미적용
+function detailRows(counts, values) {   // values: {묶음: {base, change}} 만 원/일. 값이 없는 묶음은 그 단위의 몫이 없음
   const countTotal = sum(Object.values(counts));
   const salesTotal = sum(Object.values(values).map((v) => v.base || 0));
   return GROUP_IDS.map((id) => {
@@ -569,7 +568,7 @@ function renderDetail(view) {
   const sorted = [...view.rows].sort((a, b) => (b[key] || 0) - (a[key] || 0) || b.count - a.count);
   const rowHtml = sorted.filter((r) => r.count > 0 || r.base != null).map((r) => `<tr class="${view.industry === r.id ? "industry-focused" : ""}">
       <td><button class="industry-link" data-industry="${r.id}" title="지도에서 이 대표 업종의 상권 강조">${swatch(r.color)}${r.name}</button>
-        <small>${formatNumber(r.count, 0)}개${r.change == null ? " · 모형 미적용" : ""}</small></td>
+        <small>${formatNumber(r.count, 0)}개</small></td>
       <td>${r[key] == null ? "–" : formatNumber(r[key] * 100, 2) + "%"}</td><td>${money(r.base)}</td><td>${money(r.changed)}</td>
       <td class="${tone(r.change)}">${r.change == null ? "–" : `${money(r.change, true)} (${percent(r.rate, 2)})`}</td></tr>`).join("");
   const scope = `<div class="detail-scope"><button data-scope="dong" class="${view.scope.current === "dong" ? "on" : ""}">행정동 전체</button>
@@ -731,7 +730,7 @@ function update() {
   drawOverlays();
   renderDetailCard(ratios, rows);
   $("foot").innerHTML = `${MODEL_KR}의 날씨 곡선으로 계산한 조건부 시나리오이며 인과적인 피해액이 아닙니다. 그날 실제 매출 = 지역 업종 묶음의 그날 실제 매출(신한카드 결제) × 행정동·상권 몫(추정 배분),
-    날씨를 바꾸면 = 그날 실제 매출 × exp(곡선(바꾼 날씨) − 곡선(그날 실제 날씨)). 분석 업종 13개(웹 업종 묶음 15개)만 더합니다.
+    날씨를 바꾸면 = 그날 실제 매출 × exp(곡선(바꾼 날씨) − 곡선(그날 실제 날씨)). 팀 모형의 분석 업종 13개만 보여 주고 더합니다(종합 소매는 편의점·슈퍼·할인점·기타로 나눠 15줄).
     곡선은 2025년 관측 범위(${D.regions.map((r) => `${r} 일최고기온 ${temperature(CURVES.obs_min[r])}~${temperature(CURVES.obs_max[r])}, 일강수량 ${rainText(CURVES.rain_obs_max[r])}까지`).join(" / ")}) 밖에서 끝값에 멈춥니다.
     ${D.meta.amount_unit_note}. 계산 방법은 09 노트북에 있습니다.`;
 }
@@ -750,16 +749,16 @@ function renderDetailCard(ratios, rows) {
   const whole = selectedPiece ? dayValue(sharesOf(selectedPiece.market_id), ratios) : null;
   renderDetail({
     title: `${marketMode ? featureById[unitId].properties.label + " 전체" : unitName(unitId)} · 업종별 비율과 추정 매출`,
-    subtitle: `점포 ${formatNumber(sum(Object.values(counts)), 0)}개 · ` + (marketMode ? "행정동 밖까지 이어지는 원래 상권 전체 기준" : `밀집 중심 상권 ${pieces.length}개와 겹침`) +
+    subtitle: `분석 업종 점포 ${formatNumber(sum(Object.values(counts)), 0)}개 · ` + (marketMode ? "행정동 밖까지 이어지는 원래 상권 전체 기준" : `밀집 중심 상권 ${pieces.length}개와 겹침`) +
       ` · 그날 ${money(v.base)} → ${money(v.base + v.change)} (${percent(v.rate, 2)})`,
     badge: marketMode ? "원래 상권 전체" : "행정동 전체",
     scope: { current: marketMode ? "market" : "dong", marketEnabled: !!state.piece },
     rows: detailRows(counts, industryValues(unitId, ratios)), ratio: state.ratio, industry: state.industry,
-    ratioNotes: { store: marketMode ? "원래 상권 전체 분류 점포 수 기준" : "행정동 전체 분류 점포 수 기준", sales: "모형 적용 업종의 그날 추정 매출 기준" },
+    ratioNotes: { store: marketMode ? "원래 상권 전체 분석 업종 점포 수 기준" : "행정동 전체 분석 업종 점포 수 기준", sales: "그날 추정 매출 기준" },
     pieces, selectedMarket: state.piece,
     marketInfo: selectedPiece ? `선택: ${selectedPiece.label} · 이 행정동 안 부분 ${money(piece.base)} → ${money(piece.base + piece.change)}` +
       ` (상권 전체 ${money(whole.base)}의 ${whole.base > 0 ? formatNumber((piece.base / whole.base) * 100, 1) : "–"}%)` : `${unitName(state.dong)} 안 밀집 중심 상권 ${pieces.length}개 · 회색은 인접 행정동·상권`,
-    note: marketMode ? "표는 행정동 경계 밖까지 포함한 원래 상권 전체의 점포·추정 매출입니다. 이 행정동 안 부분의 매출은 위 줄에 따로 적었습니다(행정동 몫 × 행정동 안 조각 몫). 모형 미적용 업종은 비워 둡니다."
+    note: marketMode ? "표는 행정동 경계 밖까지 포함한 원래 상권 전체의 점포·추정 매출입니다. 이 행정동 안 부분의 매출은 위 줄에 따로 적었습니다(행정동 몫 × 행정동 안 조각 몫)."
       : "표는 선택한 행정동 전체의 점포·추정 매출입니다. 지도 상권을 누르면 그 원래 상권 전체의 업종을 따로 볼 수 있습니다. 상권 전체 대표 업종을 행정동 안 부분의 업종이라고 단정하지 않습니다.",
     on: {
       scope: (s) => { state.scope = s; update(); },
