@@ -1255,7 +1255,7 @@ web:
   stations:
     merge_same_name_m: 500
     max_outside_m: 100
-  response_cards: "response_cards.csv"                            # 업종 묶음별 대응 카드 문구 (이 폴더의 csv, 열 industry_group·title·text·status). 10 노트북이 대응 카드 초안의 틀로 읽음
+  response_cards: "response_cards.csv"                            # 업종 묶음별 대응 카드 문구 (이 폴더의 csv, 열 industry_group·title·text·status). 지원책을 정한 뒤 다시 씀 (지금 읽는 노트북 없음)
   # 더미 값 모양 (값을 얻지 못한 필드만 채움, model_id = "dummy"). 화면 확인용이며 실제 결과가 아님
   dummy: {temp_knee: 30, temp_slope_pct_per_c: -1.0, rain_pct_at_10mm: -5}
 

@@ -32,9 +32,9 @@ NB_DIR = ROOT / "notebooks"
 RAW = ROOT / "dataset" / "raw"
 LOG = ROOT / "dataset" / "results" / "run_log.csv"
 TEAM_TABLE_SCRIPT = ROOT / "code" / "team_tables" / "make_team_tables.py"
-TEAM_TABLE_NOTEBOOKS = {"04", "05", "06", "08", "09", "10", "11"}  # 팀 공유 표를 읽는 노트북
+TEAM_TABLE_NOTEBOOKS = {"04", "05", "06", "08", "09", "10"}  # 팀 공유 표를 읽는 노트북
 ALLOCATION_DIR = ROOT / "code" / "allocation"
-ALLOCATION_NOTEBOOKS = {"08", "09", "10", "11"}              # 행정동 배분 규칙 또는 그 경기 검증용 표를 읽는 노트북
+ALLOCATION_NOTEBOOKS = {"08", "09"}                          # 행정동 배분 규칙 또는 그 경기 검증용 표를 읽는 노트북
 # 행정동 배분 규칙을 구하는 단계: (스크립트, 결과 폴더 기준으로 이 파일이 있으면 건너뜀. None이면 늘 돌림)
 ALLOCATION_STEPS = [
     ("flow16.py", "경기_행정동_요약/flow16_main_long.parquet"),          # 경기 유동인구 (공식 데이터셋 16)
