@@ -136,6 +136,7 @@ SCHEMA = {
     "market_area.main_snapshot": _u(), "market_area.allocation": _u(["dong_then_market_piece"]),
     "market_area.no_store_card_industries": _u(), "market_area.split_bundles": _u(kind=MAP), "market_area.vulnerability": _u(kind=MAP),
     "market_area.amount_range": _u(kind=MAP), "market_area.scenarios": _u(kind=MAP),
+    "market_area.piece_examples": _u(kind=MAP), "market_area.piece_cross_share": _u(),
     "flow.table": _u(["flow_age_pop"]), "flow.dedup": _u(["drop_exact_duplicate_rows"]), "flow.overlay": _u(["point_in_market"]), "flow.age_correction": _u(["card_by_bundle_times_flow_ratio"]),
     "ksic.version": _r(), "ksic.source": _r(), "ksic.groups": _u(kind=MAP), "ksic.analysis_groups": _u(), "ksic.v10_to_v11": _u(kind=MAP),
     # 경기 자료 (공식 데이터셋 12·13)

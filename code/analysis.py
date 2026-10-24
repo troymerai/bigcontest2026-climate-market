@@ -584,6 +584,8 @@ COLORS = {"heat": "red", "cold": "blue", "rain": "darkgreen", "humid": "purple",
           "rain_strong": "black", "tropical_night": "darkorange", "warning_rain": "teal"}
 EVENT_KR = {"heat": "폭염", "rain": "강수일", "rain_strong": "강한 비", "humid": "고습도", "cold": "한파",
             "tropical_night": "열대야", "warning_rain": "호우특보"}
+# 팀 모형 효과 항의 한국어 이름 (08 노트북 5절 표)
+TERM_KR = {"heat": "폭염일", "rain": "강수일", "rain_strong": "강한 비 추가", "rain_with_strong": "강수일 + 강한 비", "humid": "고습도일"}
 
 
 def use_korean_font():
@@ -1722,19 +1724,21 @@ def dong_composition(cfg: dict, rows: pd.DataFrame, bmap: pd.DataFrame, stores_b
 
 
 def market_composition(cfg: dict, rows: pd.DataFrame, bmap: pd.DataFrame, stores_b: pd.DataFrame, mstores: pd.DataFrame,
-                       markets: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+                       markets: pd.DataFrame, return_pieces: bool = False) -> tuple:
     """
     상권 × 묶음의 점포 수, 몫, 추정 매출을 냄
     입력: cfg 설정(market_area.main_snapshot, allocation.gangnam_chuncheon.outside_label) / rows 카드 행 / bmap 카드 업종 → 묶음 / stores_b 묶음을 붙인 점포 /
-       mstores 점포 → 상권(전처리 market_stores) / markets 상권 표(전처리 markets)
+       mstores 점포 → 상권(전처리 market_stores) / markets 상권 표(전처리 markets) / return_pieces 참이면 행정동 × 상권 조각 표도 돌려줌
     출력: (상권 × 묶음 표 — market_id, region, bundle, share(지역 묶음 매출 중 이 상권 몫), n_store, region_sales·region_stores·per_store,
        est_sales(7~12월 합, 원, 신한카드 결제 기준), share_h1(상권 점포 수 ÷ 지역 점포 수, 비교용), est_sales_h1, method, 지역 × 묶음 표)
+       return_pieces면 셋째로 조각 표 — region, dong_id, market_id, bundle, n_store, share(지역 묶음 매출 중 이 조각 몫), est_sales(원). 상권 밖은 빠짐
     알고리즘
     1. dong_units로 행정동 단위와 점포 배정을 만들고 지역 × 묶음 매출 표를 만듦
     2. 지역 → 행정동 몫(dong_bundle_shares)과 행정동 → 상권 조각 몫(piece_bundle_shares)을 냄
     3. 상권 밖 조각을 빼고 몫 = Σ_행정동 (행정동 몫 × 조각 몫)을 상권 × 묶음으로 합함 (상권 밖 몫은 어느 상권에도 가지 않음)
     4. main_snapshot 상권에 지역 묶음 매출을 붙여 추정 매출 = 지역 묶음 매출 × 몫
     5. 비교용 점포 수 비중·그 매출과 묶음의 배분 방법을 붙임
+    6. return_pieces면 조각 표에 지역 묶음 매출을 붙여 조각 추정 매출 = 지역 묶음 매출 × 조각 몫을 냄
     """
     snap = get(cfg, "market_area.main_snapshot")
     dong_units_table, dong_stores = dong_units(cfg, stores_b)
@@ -1754,7 +1758,176 @@ def market_composition(cfg: dict, rows: pd.DataFrame, bmap: pd.DataFrame, stores
     comp["est_sales_h1"] = comp["n_store"] * comp["per_store"].fillna(0)
     method = dong_share.drop_duplicates(["region", "bundle"]).set_index(["region", "bundle"])["method"]
     comp["method"] = [method.get((region, bundle)) for region, bundle in zip(comp["region"], comp["bundle"])]
-    return comp.reset_index(drop=True), reg
+    if not return_pieces:
+        return comp.reset_index(drop=True), reg
+    piece_out = pieces[["region", "dong_id", "market_id", "bundle", "n_store", "share"]].merge(reg[["region", "bundle", "region_sales"]], on=["region", "bundle"], how="left")
+    piece_out["est_sales"] = piece_out["region_sales"] * piece_out["share"]
+    return comp.reset_index(drop=True), reg, piece_out.drop(columns="region_sales").reset_index(drop=True)
+
+
+def market_piece_table(pieces: pd.DataFrame, labels: dict, dong_names: dict) -> pd.DataFrame:
+    """
+    상권마다 행정동별 조각의 점포 비중과 매출 몫을 한 표로 만듦 (상권이 행정동 경계에서 나뉘는 모습, 08 노트북 2-1절)
+    입력: pieces 행정동 × 상권 × 묶음 조각 표(market_composition(return_pieces=True): n_store 점포 수, est_sales 7~12월 추정 매출 원) /
+       labels 상권 화면 이름(web_market_labels 결과 {상권 id: (주 행정동, 번호)}) / dong_names {행정동 id: 이름}
+    출력: 표 (상권 × 행정동 행) — region, market_id, name(상권 이름), dong_id, dong(행정동 이름), n_store, store_share(상권 안 점포 비중 0~1),
+       est_sales(원), sales_share(상권 안 매출 몫 0~1), n_dongs(점포가 있는 행정동 수), second_share(점포가 둘째로 많은 행정동의 점포 비중 0~1)
+    알고리즘
+    1. 조각을 상권 × 행정동으로 합함 (묶음을 모두 더함)
+    2. 상권 안에서 점포 비중과 매출 몫을 냄
+    3. 상권마다 점포가 있는 행정동 수와 둘째로 많은 행정동의 점포 비중을 붙이고, 상권 안에서 점포 비중이 큰 행정동부터 놓음
+    """
+    piece = pieces.groupby(["region", "market_id", "dong_id"], as_index=False)[["n_store", "est_sales"]].sum()
+    total = piece.groupby("market_id")[["n_store", "est_sales"]].transform("sum")
+    piece["store_share"] = piece["n_store"] / total["n_store"]
+    piece["sales_share"] = piece["est_sales"] / total["est_sales"].where(total["est_sales"] > 0)
+    piece["name"] = piece["market_id"].map(lambda market_id: f"{labels[market_id][0]} 상권 {labels[market_id][1]}")
+    piece["dong"] = piece["dong_id"].map(dong_names)
+
+    def second_largest(shares: pd.Series) -> float:
+        ordered = np.sort(shares.to_numpy())[::-1]
+        return float(ordered[1]) if len(ordered) > 1 else 0.0
+
+    piece["n_dongs"] = piece.groupby("market_id")["n_store"].transform(lambda n: int((n > 0).sum()))
+    piece["second_share"] = piece.groupby("market_id")["store_share"].transform(second_largest)
+    piece = piece.sort_values(["region", "market_id", "store_share"], ascending=[True, True, False], ignore_index=True)
+    return piece[["region", "market_id", "name", "dong_id", "dong", "n_store", "store_share", "est_sales", "sales_share", "n_dongs", "second_share"]]
+
+
+PIECE_EXAMPLE_COLORS = ["#2a78d6", "#e34948", "#3a9a5b"]   # 예시 상권 A·B·C (파랑·빨강·초록)
+PIECE_ALPHAS = [0.45, 0.25, 0.12]                          # 상권 안 점포 비중이 큰 행정동의 조각부터 진하게
+
+
+def _shapes(units: pd.DataFrame, region: str) -> dict:
+    """
+    단위 표에서 한 지역의 경계를 꺼냄
+    입력: units 단위 표(market_id·region·geometry_wkt, market_area.crs m 좌표) / region 지역
+    출력: dict {단위 id: shapely 경계}
+    알고리즘
+    1. 지역이 같은 행만 남기고 WKT를 경계로 읽음
+    """
+    from shapely import wkt as shapely_wkt
+    rows = units[units["region"].eq(region)]
+    return {market_id: shapely_wkt.loads(text) for market_id, text in zip(rows["market_id"], rows["geometry_wkt"])}
+
+
+def _fill(ax, geometry, facecolor, edgecolor="none", linewidth=0.0, zorder=1):
+    """
+    shapely 경계 하나를 축에 칠함
+    입력: ax 축 / geometry 면(Polygon·MultiPolygon) / facecolor·edgecolor 색(RGBA 가능) / linewidth 선 굵기 / zorder 그리는 순서
+    출력: 없음 (축에 그림)
+    알고리즘
+    1. 빈 경계는 건너뛰고 GeoSeries.plot으로 칠함
+    """
+    if geometry.is_empty:
+        return
+    gpd.GeoSeries([geometry]).plot(ax=ax, facecolor=facecolor, edgecolor=edgecolor, linewidth=linewidth, zorder=zorder)
+
+
+def plot_piece_example(ax, region: str, market_ids: list, dong_units_table: pd.DataFrame, markets: pd.DataFrame, piece_table: pd.DataFrame,
+                       min_share: float = 0.05):
+    """
+    예시 상권이 행정동 경계에서 조각으로 나뉘는 모습을 한 축에 그림 (08 노트북 2-1절 그림 1)
+    입력: ax 축 / region 지역 / market_ids 예시 상권 id 목록(3개까지) / dong_units_table 행정동 단위 표(dong_units, name·geometry_wkt, m 좌표) /
+       markets 상권 표(main_snapshot, geometry_wkt) / piece_table market_piece_table 결과 / min_share 글을 붙일 조각의 최소 점포 비중(0~1)
+    출력: 없음 (축에 그림)
+    알고리즘
+    1. 그림 범위 = 예시 상권 경계를 모두 담는 상자에 가로 70%·세로 35% 여백 (가로 여백은 조각 글자 자리)
+    2. 행정동은 흰 바탕에 검은 경계로 그리고 이름을 적음
+    3. 예시 상권마다 색 하나: 조각(상권 경계 ∩ 행정동)을 상권 안 점포 비중이 큰 행정동부터 진하게 칠하고 상권 전체 테두리를 그음
+    4. min_share 이상인 조각의 글 "행정동 쪽 · 점포 % · 매출 %"를 상권마다 왼쪽·오른쪽 가장자리에 세로로 늘어놓고 조각과 선으로 이음.
+       상권 위쪽에 상권 이름을 적고 축척 막대를 그림
+    """
+    assert len(market_ids) <= len(PIECE_EXAMPLE_COLORS), market_ids
+    dongs = _shapes(dong_units_table, region)
+    dong_name = dong_units_table.set_index("market_id")["name"]
+    market_shapes = _shapes(markets, region)
+    union = gpd.GeoSeries([market_shapes[m] for m in market_ids]).total_bounds
+    pad_x, pad_y = (union[2] - union[0]) * 0.7, (union[3] - union[1]) * 0.35
+    view = (union[0] - pad_x, union[1] - pad_y, union[2] + pad_x, union[3] + pad_y)
+    notes = []                                                                    # (상권 순서, 조각 대표점, 글, 색)
+    for dong_id, shape in dongs.items():
+        _fill(ax, shape, "white", "0.15", 1.6, zorder=1)
+    for index, market_id in enumerate(market_ids):
+        color = PIECE_EXAMPLE_COLORS[index]
+        rows = piece_table[piece_table["market_id"].eq(market_id)].reset_index(drop=True)
+        for rank, row in rows.iterrows():
+            piece = market_shapes[market_id].intersection(dongs[row["dong_id"]])
+            _fill(ax, piece, mpl.colors.to_rgba(color, PIECE_ALPHAS[min(rank, len(PIECE_ALPHAS) - 1)]), zorder=2)
+            if row["store_share"] >= min_share and not piece.is_empty:
+                notes.append((index, piece.representative_point(), f"{row['dong']} 쪽 · 점포 {row['store_share']:.0%} · 매출 {row['sales_share']:.0%}", color))
+        _fill(ax, market_shapes[market_id], "none", color, 2.0, zorder=3)
+        bounds = market_shapes[market_id].bounds
+        ax.text((bounds[0] + bounds[2]) / 2, bounds[3], rows["name"].iloc[0], ha="center", va="bottom", fontsize=10.5, fontweight="bold",
+                color=color, zorder=6, bbox=dict(facecolor="white", edgecolor="none", alpha=0.8, pad=1))
+    for index in range(len(market_ids)):                                          # 조각 글: 짝수 번째 상권은 왼쪽, 홀수 번째는 오른쪽 가장자리
+        mine = sorted([note for note in notes if note[0] == index], key=lambda note: -note[1].y)
+        top, bottom = view[3] - (view[3] - view[1]) * 0.12, view[1] + (view[3] - view[1]) * 0.12
+        ys = np.linspace(top, bottom, len(mine) + 2)[1:-1] if len(mine) > 1 else [(top + bottom) / 2]
+        left = index % 2 == 0
+        x_text = view[0] + (view[2] - view[0]) * 0.02 if left else view[2] - (view[2] - view[0]) * 0.02
+        for (_, point, text, color), y in zip(mine, ys):
+            ax.annotate(text, xy=(point.x, point.y), xytext=(x_text, y), ha="left" if left else "right", va="center", fontsize=9, color=color, zorder=6,
+                        bbox=dict(facecolor="white", edgecolor=color, alpha=0.95, pad=2.5, linewidth=0.7),
+                        arrowprops=dict(arrowstyle="-", color=color, linewidth=0.9, shrinkA=0, shrinkB=2))
+            ax.plot(point.x, point.y, "o", markersize=3.5, color=color, zorder=6)
+    for dong_id, shape in dongs.items():
+        _fill(ax, shape, "none", "0.1", 1.8, zorder=4)                           # 행정동 경계를 조각 위에 다시 그음
+        point = shape.representative_point()
+        if view[0] < point.x < view[2] and view[1] < point.y < view[3]:
+            ax.text(point.x, point.y, dong_name[dong_id], ha="center", va="center", fontsize=10, color="0.35", zorder=4)
+    ax.set_xlim(view[0], view[2])
+    ax.set_ylim(view[1], view[3])
+    ax.set_aspect("equal")
+    ax.set_axis_off()
+    scale_bar(ax)
+    ax.set_title(f"{region}: 행정동 경계(검은 선)에서 나뉘는 상권", fontsize=11)
+
+
+def plot_piece_region(ax, region: str, dong_units_table: pd.DataFrame, markets: pd.DataFrame, piece_table: pd.DataFrame, cross_share: float,
+                      frame: str):
+    """
+    지역 전체에서 행정동 경계에 걸친 상권을 그림 (08 노트북 2-1절 그림 2)
+    입력: ax 축 / region 지역 / dong_units_table 행정동 단위 표(dong_units) / markets 상권 표(main_snapshot) / piece_table market_piece_table 결과 /
+       cross_share 둘째로 많은 행정동의 점포 비중이 이 값 이상이면 "걸친 상권"(0~1) / frame 그림 범위 "dongs"(모든 행정동) 또는 "markets"(모든 상권)
+    출력: 없음 (축에 그림)
+    알고리즘
+    1. 행정동을 흰 바탕으로 그림
+    2. 상권을 걸친 상권(주황)과 거의 한 행정동 안의 상권(회색)으로 칠하고 테두리를 그음
+    3. 행정동 경계를 위에 다시 긋고 이름을 적음. 그림 범위를 frame대로 맞추고 축척 막대를 그림
+    """
+    dongs = _shapes(dong_units_table, region)
+    dong_name = dong_units_table.set_index("market_id")["name"]
+    market_shapes = _shapes(markets, region)
+    second = piece_table.drop_duplicates("market_id").set_index("market_id")["second_share"]
+    for shape in dongs.values():
+        _fill(ax, shape, "white", "none", 0, zorder=1)
+    for market_id, shape in market_shapes.items():
+        crossing = second.get(market_id, 0.0) >= cross_share
+        color = "#d9822b" if crossing else "#8f9a9e"
+        _fill(ax, shape, mpl.colors.to_rgba(color, 0.55 if crossing else 0.35), color, 0.6, zorder=2)
+    for dong_id, shape in dongs.items():
+        _fill(ax, shape, "none", "0.1", 1.3, zorder=3)
+    frame_shapes = list(dongs.values()) if frame == "dongs" else list(market_shapes.values())
+    bounds = gpd.GeoSeries(frame_shapes).total_bounds
+    pad = max(bounds[2] - bounds[0], bounds[3] - bounds[1]) * 0.04
+    view = (bounds[0] - pad, bounds[1] - pad, bounds[2] + pad, bounds[3] + pad)
+    for dong_id, shape in dongs.items():
+        point = shape.representative_point()
+        if view[0] < point.x < view[2] and view[1] < point.y < view[3]:
+            ax.text(point.x, point.y, dong_name[dong_id], ha="center", va="center", fontsize=7, color="0.3", zorder=4,
+                    bbox=dict(facecolor="white", edgecolor="none", alpha=0.6, pad=0.5))
+    n_cross = int((second.reindex(list(market_shapes)).fillna(0) >= cross_share).sum())
+    handles = [mpl.patches.Patch(facecolor=mpl.colors.to_rgba("#d9822b", 0.55), edgecolor="#d9822b", label=f"행정동 경계에 걸친 상권 ({n_cross}개)"),
+               mpl.patches.Patch(facecolor=mpl.colors.to_rgba("#8f9a9e", 0.35), edgecolor="#8f9a9e", label=f"거의 한 행정동 안의 상권 ({len(market_shapes) - n_cross}개)"),
+               mpl.lines.Line2D([], [], color="0.1", linewidth=1.3, label="행정동 경계")]
+    ax.legend(handles=handles, loc="upper right", fontsize=8, framealpha=0.9)
+    ax.set_xlim(view[0], view[2])
+    ax.set_ylim(view[1], view[3])
+    ax.set_aspect("equal")
+    ax.set_axis_off()
+    scale_bar(ax)
+    ax.set_title(f"{region}: 둘째 행정동에도 점포가 {cross_share:.0%} 이상인 상권(주황)", fontsize=11)
 
 
 def market_flow_ratio(cfg: dict, markets: pd.DataFrame, flow: pd.DataFrame) -> pd.DataFrame:
