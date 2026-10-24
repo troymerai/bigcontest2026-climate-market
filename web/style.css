@@ -1,5 +1,5 @@
 /* 이상기상과 상권 매출 웹페이지 (날짜로 보기 화면 하나): 왼쪽 조작부 + 오른쪽 작업 공간 */
-:root{--ink:#18323c;--muted:#788b8d;--line:#dce6e3;--paper:#fff;--bg:#f3f6f3;--teal:#227f77;--down:#b75349;--up:#2a68b8;--soft:#fafcf9}
+:root{--ink:#18323c;--muted:#788b8d;--line:#dce6e3;--paper:#fff;--bg:#f3f6f3;--teal:#227f77;--down:#c2462c;--up:#16805a;--soft:#fafcf9}
 *{box-sizing:border-box}
 body{margin:0;color:var(--ink);background:var(--bg);font:14px/1.55 "Noto Sans KR","Malgun Gothic",system-ui,sans-serif}
 button,input{font:inherit}
@@ -84,7 +84,7 @@ input[type=range]{width:100%;accent-color:var(--ink)}
 .dong-label .value{font-size:9.5px;font-weight:700;fill:#1f2a2e}
 .leader{stroke:#b4babb;stroke-width:.7;pointer-events:none}
 .market{fill:#27a19c;fill-opacity:.16;stroke:#16858c;stroke-width:1.2;vector-effect:non-scaling-stroke;cursor:pointer}
-.market.overview{fill:#fff;fill-opacity:0;stroke:#3a4246;stroke-width:.9}
+.market.overview{fill:#fff;fill-opacity:0;stroke:#2a3033;stroke-width:1.1;filter:drop-shadow(0 0 1.2px rgba(255,255,255,.95))}
 .market:hover,.market.selected{fill-opacity:.4;stroke:#113b49;stroke-width:2.2}
 .market.overview:hover{fill-opacity:.35;stroke:#1f2a2e;stroke-width:1.6}
 .marker{fill:none;stroke:#d99047;stroke-opacity:.65;stroke-width:2.6;stroke-linecap:round;vector-effect:non-scaling-stroke;pointer-events:none}
@@ -110,6 +110,9 @@ input[type=range]{width:100%;accent-color:var(--ink)}
 .ratios{display:flex;gap:4px;flex-wrap:wrap}
 .ratios button{padding:5px 10px;border:1px solid var(--line);border-radius:6px;background:white;color:var(--muted);font-size:11px}
 .ratios button.on{background:#e4f1eb;color:#276753;border-color:#a7c9ba}
+.sorttools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:0 20px 10px}
+.sortlabel{font-size:11px;font-weight:600;color:var(--muted)}
+.rentsort .sorttools{padding-top:8px}
 .scroll{overflow:auto;max-height:430px;padding:0 20px 15px}
 table{width:100%;border-collapse:collapse;font-size:12px;white-space:nowrap}
 th,td{padding:10px 8px;border-bottom:1px solid #eaf0eb;text-align:right}
@@ -164,4 +167,57 @@ footer{padding:14px 4px;font-size:10px;color:#8c9b92;line-height:1.6}
   .detailhead{padding:15px}
   .scroll{padding:0 8px 10px}
   .detailtools,.composition{padding-left:14px;padding-right:14px}
+}
+
+/* 값 직접 입력 (날짜·일최고기온·일강수량, 가정 시나리오): 엔터를 누르거나 칸을 벗어나면 그 값으로 옮긴다 */
+.valuebox{display:inline-flex;align-items:baseline;gap:3px}
+.valuebox input{font:inherit;font-weight:700;font-size:19px;color:var(--ink);width:76px;text-align:right;border:1px solid transparent;border-radius:6px;background:transparent;padding:1px 4px}
+.valuebox input:hover{border-color:var(--line)}
+.valuebox input:focus{border-color:#70b5a8;background:white;outline:none}
+.valuebox.date input{width:152px;font-size:15px}
+.valuebox .unit{font-size:13px;font-weight:700;color:var(--ink)}
+
+/* 탭: 날짜로 보기 / 월 임대료 부담률 */
+.tabbar{display:flex;gap:4px;padding:0 26px;background:white;border-bottom:1px solid var(--line)}
+.tabbar button{border:0;background:none;padding:12px 16px 10px;color:var(--muted);font-size:14px;border-bottom:3px solid transparent}
+.tabbar button.on{color:var(--ink);font-weight:700;border-bottom-color:var(--ink)}
+.layout.tab-burden{grid-template-columns:minmax(0,1fr)}
+.layout.tab-burden aside,.layout.tab-burden .breadcrumb,.layout.tab-burden .comparison,.layout.tab-burden #detail,.layout.tab-burden footer{display:none}
+.layout:not(.tab-burden) #burdenPanel{display:none}
+
+/* 월 임대료 부담률 칸 */
+.rent{background:white;border:1px solid var(--line);border-radius:13px;overflow:hidden;min-width:0}
+.rent-tag{font-size:10px;font-weight:400;color:#8a5a1c;background:#fff6e5;border-radius:5px;padding:2px 6px;margin-left:6px;vertical-align:middle}
+.renttools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+.rentselect{font:inherit;font-size:12px;padding:5px 8px;border:1px solid var(--line);border-radius:6px;background:white;color:var(--ink);max-width:240px}
+.burdensentence{margin:14px 20px 0;padding:12px 14px;border-radius:8px;background:#fff6e5;color:#5c3610;font-size:14px;font-weight:600;line-height:1.55}
+.burdensentence.muted{background:var(--soft);color:var(--muted);font-weight:400;font-size:12px}
+.rentinfo{padding:10px 20px 4px;font-size:12px;color:#5f6a6d}
+.rentsub{font-size:13px;margin:12px 20px 0}
+.rent th{white-space:normal;min-width:52px;vertical-align:bottom}
+.rent th:nth-child(2),.rent td:nth-child(2){text-align:left}
+.rent td.quiet{text-align:center}
+.rent .scroll.full{max-height:none}
+.rent tr.month-on{background:#f0f7f3}
+.rent tr.kind-total td{background:var(--soft);font-weight:600}
+.rentline{padding:10px 20px;background:#fff6e5;color:#7a4a12;font-size:12px;border-bottom:1px solid var(--line);display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.rentline-go{border:1px solid #e6c9a0;background:white;color:#7a4a12;border-radius:6px;padding:4px 10px;font-size:11px;white-space:nowrap}
+.pyeongbox{margin:14px 20px 0;display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12px;color:#5f6a6d}
+.pyeongbox[hidden]{display:none}
+.pyeongbox label{font-weight:600}
+.pyeongbox input[type=range]{width:min(320px,100%)}
+.pyeongbox .valuebox input{font-size:13px;width:66px}
+.pyeongbox .valuebox .unit{font-size:12px}
+.scenbox{margin:14px 20px 0;padding:12px 14px;border:1px solid #f0dcc0;border-radius:8px;background:#fffaf2;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 24px}
+.scenbox[hidden]{display:none}
+.scenrow{display:grid;grid-template-columns:100px minmax(0,1fr) auto;align-items:center;gap:8px;font-size:12px;color:#5f6a6d}
+.scenrow .valuebox input{font-size:13px;width:66px}
+.scenrow .valuebox .unit{font-size:12px}
+.scennote{grid-column:1/-1;font-size:11px;color:#7a4a12;line-height:1.5}
+@media(max-width:700px){
+  .tabbar{padding:0 10px}
+  .tabbar button{padding:10px 10px 8px;font-size:13px}
+  .control .valuebox input{font-size:16px;width:64px}
+  .control .valuebox.date input{width:140px;font-size:14px}
+  .scenbox{grid-template-columns:1fr}
 }

@@ -14,22 +14,26 @@
   <div class="title"><h1>이상기상과 상권 매출 <small>강남구 · 춘천시 · 2025년 7~12월 · 신한카드 결제 기준</small></h1><span id="modelId" class="model-id"></span></div>
   <div class="seg-group" id="regionSwitch" aria-label="지역"></div>
 </header>
+<nav id="tabBar" class="tabbar" role="tablist" aria-label="보기 탭">
+  <button data-tab="day" role="tab" type="button">날짜로 보기</button><button data-tab="burden" role="tab" type="button">월 임대료 부담률</button>
+</nav>
 <div id="errbox" class="notice error" role="alert"></div>
 <div id="dummyBanner" class="notice dummy"></div>
 
-<!-- 날짜로 보기: 그날 실제 매출(왼쪽)과 날씨를 바꾼 매출(오른쪽). 행정동을 누르면 상권 조각까지 확대 -->
+<!-- 탭 두 개. 날짜로 보기: 그날 실제 매출(왼쪽)과 날씨를 바꾼 매출(오른쪽), 행정동을 누르면 상권 조각까지 확대.
+     월 임대료 부담률: 아래 burdenPanel만 보이고 왼쪽 조작부·지도·상세 카드는 숨김 (style.css .layout.tab-burden) -->
 <main class="layout">
   <aside aria-label="날짜와 날씨 설정">
     <div class="control full">
-      <div class="label"><label for="dvSlider">날짜</label><output id="dvDate"></output></div>
+      <div class="label"><label for="dvSlider">날짜</label><span class="valuebox date"><input id="dvDateInput" type="date" aria-label="날짜 직접 입력"><span id="dvWeekday" class="unit"></span></span></div>
       <input id="dvSlider" type="range" min="0" max="183" step="1" value="0" aria-label="날짜">
       <div class="ticks" id="dvDateTicks"></div>
       <div class="playrow" id="dvPlayRow"></div>
       <div class="day-weather" id="dvActual"></div>
     </div>
-    <div class="control"><div class="label"><label for="dvTemp">일최고기온</label><output id="dvTempValue"></output></div>
+    <div class="control"><div class="label"><label for="dvTemp">일최고기온</label><span class="valuebox"><input id="dvTempInput" type="number" inputmode="decimal" aria-label="일최고기온 직접 입력"><span class="unit">℃</span></span></div>
       <input id="dvTemp" type="range" aria-label="일최고기온"><div class="ticks" id="dvTempTicks"></div></div>
-    <div class="control"><div class="label"><label for="dvRain">일강수량</label><output id="dvRainValue"></output></div>
+    <div class="control"><div class="label"><label for="dvRain">일강수량</label><span class="valuebox"><input id="dvRainInput" type="number" inputmode="decimal" aria-label="일강수량 직접 입력"><span class="unit">mm</span></span></div>
       <input id="dvRain" type="range" aria-label="일강수량"><div class="ticks" id="dvRainTicks"></div></div>
     <div class="control full"><button id="dvReset" class="reset">그날 날씨로</button><div class="flags" id="dvFlags"></div></div>
   </aside>
@@ -46,6 +50,26 @@
           <article class="mapcard"><div class="maphead"><div><small>02 · 날씨를 바꾸면</small><h2 id="rightName"></h2><strong id="rightTotal">—</strong></div><div id="newWeather" class="wx"></div></div>
             <svg id="mapScenario" class="stage" viewBox="0 0 620 440" role="img" aria-label="날씨를 바꾼 매출 지도"></svg><div class="colorkey" id="keyScenario"></div><div class="scope" id="scopeScenario"></div></article>
         </div>
+      </section>
+      <!-- 월 임대료 부담률 탭: 머리(상권 고르기·보기·달)는 app.js가 그리고, 평수와 가정 시나리오 슬라이더는 여기 고정해 끄는 동안 다시 만들지 않는다 -->
+      <section id="burdenPanel" class="rent" aria-label="월 임대료 부담률">
+        <div id="burdenHead"></div>
+        <div id="pyeongBox" class="pyeongbox"><label for="pyeongSlider">점포 면적</label><input id="pyeongSlider" type="range">
+          <span class="valuebox"><input id="pyeongInput" type="number" inputmode="numeric" aria-label="점포 면적(평) 직접 입력"><span class="unit">평</span></span>
+          <span id="pyeongNote" class="quiet"></span></div>
+        <div id="burdenControls" class="scenbox" hidden>
+          <div class="scenrow"><label for="scenRain">일강수량 X</label><input id="scenRain" type="range" step="1">
+            <span class="valuebox"><input id="scenRainInput" type="number" step="1" inputmode="decimal" aria-label="일강수량 X 직접 입력"><span class="unit">mm</span></span></div>
+          <div class="scenrow"><label for="scenRainDays">비 온 날 수 n</label><input id="scenRainDays" type="range" min="0" step="1">
+            <span class="valuebox"><input id="scenRainDaysInput" type="number" min="0" step="1" inputmode="numeric" aria-label="비 온 날 수 n 직접 입력"><span class="unit">일</span></span></div>
+          <div class="scenrow"><label for="scenTemp">일최고기온 T</label><input id="scenTemp" type="range">
+            <span class="valuebox"><input id="scenTempInput" type="number" inputmode="decimal" aria-label="일최고기온 T 직접 입력"><span class="unit">℃</span></span></div>
+          <div class="scenrow"><label for="scenHeatDays">더운 날 수 m</label><input id="scenHeatDays" type="range" min="0" step="1">
+            <span class="valuebox"><input id="scenHeatDaysInput" type="number" min="0" step="1" inputmode="numeric" aria-label="더운 날 수 m 직접 입력"><span class="unit">일</span></span></div>
+          <div class="scennote" id="scenNote"></div>
+        </div>
+        <div id="burdenBody"></div>
+        <div id="burdenNotes" class="detailnote"></div>
       </section>
       <section id="detail" class="detail" aria-label="행정동 업종 상세"></section>
       <footer id="foot"></footer>
