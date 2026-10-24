@@ -209,7 +209,9 @@ function padBounds(b) {   // 범위 긴 변의 frame_pad만큼 바깥 여백 (�
   const pad = Math.max((b[2] - b[0]) * cos, b[3] - b[1]) * MAP_SETTINGS.frame_pad;
   return [b[0] - pad / cos, b[1] - pad, b[2] + pad / cos, b[3] + pad];
 }
-function makeProjection(points, isometric) {   // 경위도 → 화면 좌표. points(맞출 범위의 경위도 점들)가 가운데 510 × 330 안에 들게 맞춤
+const FIT_W = 590;                                         // 지도를 맞추는 가운데 칸 (그림판 620 × 440 안, 여백 15)
+const FIT_H = 410;
+function makeProjection(points, isometric) {   // 경위도 → 화면 좌표. points(맞출 범위의 경위도 점들)가 가운데 FIT_W × FIT_H 안에 들게 맞춤
   const lons = points.map((p) => p[0]);
   const lats = points.map((p) => p[1]);
   const centerLon = (Math.min(...lons) + Math.max(...lons)) / 2;
@@ -227,7 +229,7 @@ function makeProjection(points, isometric) {   // 경위도 → 화면 좌표. p
   const minY = Math.min(...ys);
   const width = Math.max(...xs) - minX;
   const height = Math.max(...ys) - minY;
-  const scale = Math.min(510 / Math.max(width, 1e-9), 330 / Math.max(height, 1e-9));
+  const scale = Math.min(FIT_W / Math.max(width, 1e-9), FIT_H / Math.max(height, 1e-9));
   const offsetX = (MAP_W - width * scale) / 2;
   const offsetY = (MAP_H - height * scale) / 2;
   return (point) => {
@@ -371,7 +373,7 @@ for (const [dongId, pieces] of Object.entries(DONGS.pieces)) for (const p of pie
 }
 function drawOverview(svgId, view) {
   // view: region, fill(행정동 id), labelLines(id) → [이름, 값], tooltip(id), onPick(행정동 id), onPickMarket(상권 id, 행정동 id)
-  // 상권은 한 가지 모양(흰 채움 + 진회색 테두리)으로 그린다: 바탕 색이 행정동 값이라 업종 색을 겹치지 않는다. 모양은 그림용 테두리(markets.outlines, 점포 원 사이 틈을 메운 것)
+  // 상권은 테두리만 그린다(진회색, 채움 없음): 바탕 색이 행정동 값이라 상권 위를 덮으면 그 동의 색이 달라 보인다. 모양은 그림용 테두리(markets.outlines, 점포 원 사이 틈을 메운 것)
   // 상권을 누르면 누른 자리의 행정동을 연다 (키보드로 고르면 marketHome)
   const svg = $(svgId);
   svg.replaceChildren();
@@ -416,6 +418,7 @@ function drawOverview(svgId, view) {
     if (zoom.k >= ZOOM.station_names) drawStationNames(under, shown, taken);
   } };
 }
+const DONG_LABEL = { w: 64, h: 27 };                       // 행정동 이름표 상자 (화면 좌표): 이름 줄 + 금액 줄
 function drawDongLabels(layer, dongs, screen, view) {   // 행정동 이름표: 서로 겹치지 않게 밀어 내고 지시선으로 잇는다. 돌려줌: 이름표 상자들 (다른 글자가 피할 자리)
   const labels = dongs.map((f) => {
     const q = screen([f.properties.lon, f.properties.lat]);
@@ -427,15 +430,15 @@ function drawDongLabels(layer, dongs, screen, view) {   // 행정동 이름표: 
       const b = labels[j];
       const dx = a.x - b.x;
       const dy = a.y - b.y;
-      if (Math.abs(dx) < 75 && Math.abs(dy) < 34) {
+      if (Math.abs(dx) < DONG_LABEL.w + 5 && Math.abs(dy) < DONG_LABEL.h + 4) {
         const sign = dy === 0 ? 1 : Math.sign(dy);
         a.y += sign; b.y -= sign;
         a.x += dx >= 0 ? 0.35 : -0.35; b.x -= dx >= 0 ? 0.35 : -0.35;
       }
     }
     for (const l of labels) {
-      l.x = Math.max(42, Math.min(MAP_W - 42, l.x));
-      l.y = Math.max(22, Math.min(MAP_H - 22, l.y));
+      l.x = Math.max(DONG_LABEL.w / 2 + 7, Math.min(MAP_W - DONG_LABEL.w / 2 - 7, l.x));
+      l.y = Math.max(DONG_LABEL.h / 2 + 7, Math.min(MAP_H - DONG_LABEL.h / 2 - 7, l.y));
       l.x += (l.anchor[0] - l.x) * 0.003;
       l.y += (l.anchor[1] - l.y) * 0.003;
     }
@@ -443,9 +446,9 @@ function drawDongLabels(layer, dongs, screen, view) {   // 행정동 이름표: 
   for (const l of labels) {
     layer.append(svgEl("line", { x1: l.anchor[0].toFixed(1), y1: l.anchor[1].toFixed(1), x2: l.x.toFixed(1), y2: l.y.toFixed(1), class: "leader" }));
     const group = svgEl("g", { transform: `translate(${l.x.toFixed(1)},${l.y.toFixed(1)})`, class: "dong-label" });
-    group.append(svgEl("rect", { x: -35, y: -14, width: 70, height: 30, rx: 5 }));
+    group.append(svgEl("rect", { x: -DONG_LABEL.w / 2, y: -13, width: DONG_LABEL.w, height: DONG_LABEL.h, rx: 5 }));
     const lines = view.labelLines(l.id);
-    [[lines[0], -3, "name"], [lines[1], 10, "value"]].forEach(([text, y, cls]) => {
+    [[lines[0], -3, "name"], [lines[1], 9, "value"]].forEach(([text, y, cls]) => {
       const node = svgEl("text", { x: 0, y, "text-anchor": "middle", class: cls });
       node.textContent = text;
       group.append(node);
@@ -453,7 +456,7 @@ function drawDongLabels(layer, dongs, screen, view) {   // 행정동 이름표: 
     pickable(group, unitName(l.id) + " 상세", () => view.onPick(l.id));
     layer.append(group);
   }
-  return labels.map((l) => [l.x - 35, l.y - 14, l.x + 35, l.y + 16]);
+  return labels.map((l) => [l.x - DONG_LABEL.w / 2, l.y - 13, l.x + DONG_LABEL.w / 2, l.y - 13 + DONG_LABEL.h]);
 }
 
 // ------------------------------------------------------------------ 행정동 확대 지도 (북쪽 위 고정): 상권 조각, 점포, 인접 행정동·상권, 역

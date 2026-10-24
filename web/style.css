@@ -80,13 +80,13 @@ input[type=range]{width:100%;accent-color:var(--ink)}
 .slab{fill:#c6cacb;stroke:#c6cacb;stroke-width:1.2;vector-effect:non-scaling-stroke}
 .dong-label{cursor:pointer}
 .dong-label rect{fill:white;stroke:#d5d9da;stroke-width:.6;opacity:.95}
-.dong-label .name{font-size:9px;fill:#6b7275}
-.dong-label .value{font-size:10px;font-weight:700;fill:#1f2a2e}
+.dong-label .name{font-size:8.5px;fill:#6b7275}
+.dong-label .value{font-size:9.5px;font-weight:700;fill:#1f2a2e}
 .leader{stroke:#b4babb;stroke-width:.7;pointer-events:none}
 .market{fill:#27a19c;fill-opacity:.16;stroke:#16858c;stroke-width:1.2;vector-effect:non-scaling-stroke;cursor:pointer}
-.market.overview{fill:#fff;fill-opacity:.38;stroke:#3a4246;stroke-width:.9}
+.market.overview{fill:#fff;fill-opacity:0;stroke:#3a4246;stroke-width:.9}
 .market:hover,.market.selected{fill-opacity:.4;stroke:#113b49;stroke-width:2.2}
-.market.overview:hover{fill-opacity:.65;stroke:#1f2a2e;stroke-width:1.6}
+.market.overview:hover{fill-opacity:.35;stroke:#1f2a2e;stroke-width:1.6}
 .marker{fill:none;stroke:#d99047;stroke-opacity:.65;stroke-width:2.6;stroke-linecap:round;vector-effect:non-scaling-stroke;pointer-events:none}
 .marketname{font-size:10px;fill:#2a3033;font-weight:700;paint-order:stroke;stroke:white;stroke-width:3;pointer-events:none}
 .station{fill:#7253a8;stroke:white;stroke-width:1}
