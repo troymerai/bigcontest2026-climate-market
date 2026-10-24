@@ -2855,17 +2855,19 @@ def _web_dong_pieces(cfg: dict, pieces: pd.DataFrame, dong_markets: pd.DataFrame
 
 def web_data(cfg: dict, X: dict) -> dict:
     """
-    웹페이지 데이터 사전(web/data/data.js의 내용, 날짜로 보기 화면 하나)을 만듦
+    웹페이지 데이터 사전(web/data/data.js의 내용, "날짜로 보기"와 "월 임대료 부담률" 두 탭)을 만듦
     입력: cfg 설정(market_area, web, weather.stations 등) / X web_extra(cfg) 결과(웹 업종 묶음, 행정동 층·상권 조각, 곡선 표, 더미 필드)
     출력: dict (JSON용) — meta(기간·금액 단위 만 원·화면 필드와 모형 이름·재생·지도 설정), days(184일 날짜), regions, groups(웹 업종 묶음 15개),
        weather(지역 → 날마다 일최고기온 ℃·일강수량 mm·1시간 최대 mm·폭염일·강수일·강한 비·쉬는 날 0/1), region_daily(지역 → 묶음 → 날마다 만 원),
-       markets(상권 경계·구성·지역 전체 지도용 테두리 outlines), dongs(행정동 경계·구성·상권 조각 pieces), stores(지역 → 점포 경위도 × 10만·행정동 번호), stations, curves
+       markets(상권 경계·구성·지역 전체 지도용 테두리 outlines), dongs(행정동 경계·구성·상권 조각 pieces), stores(지역 → 점포 경위도 × 10만·행정동 번호), stations, curves,
+       rent(월 임대료 부담률 탭의 임대료 표, web_rent)
     알고리즘
     1. 02 노트북 날씨 표로 지역마다 날마다 기온·강수·이상기상·쉬는 날 목록을 만듦
     2. 카드 행 가운데 웹 업종 묶음(X web_groups)에 드는 행만 묶음별 지역 날마다 매출(만 원)로 만듦
     3. 상권 화면 이름(web_market_labels)을 정하고, 상권(08 노트북의 구성)과 행정동(X의 구성)의 경계·구성을 _web_units로,
        지역 전체 지도용 상권 테두리를 web_market_outlines로, 행정동 안 상권 조각을 _web_dong_pieces로 만듦 (구성과 조각 몫은 웹 업종 묶음만)
-    4. 상가정보 main_snapshot 점포의 경위도와 행정동 번호(dongs.markets_geo의 순서, 행정동 확대 화면의 점포 점), 지하철·철도역(web_stations), 곡선 표(_web_curves)를 붙임
+    4. 상가정보 main_snapshot 점포의 경위도와 행정동 번호(dongs.markets_geo의 순서, 행정동 확대 화면의 점포 점), 지하철·철도역(web_stations), 곡선 표(_web_curves),
+       임대료 표(web_rent)를 붙임
     5. 화면 필드와 모형 이름을 적고 _jsonable로 바꿈
     """
     cal = calendar_build(cfg)
@@ -2929,7 +2931,7 @@ def web_data(cfg: dict, X: dict) -> dict:
         "days": days, "regions": regions,
         "groups": [{"id": k, "name": v} for k, v in group_names.items()],
         "weather": weather, "region_daily": region_daily, "markets": markets, "dongs": dongs, "stores": stores,
-        "stations": web_stations(cfg, X["dong_markets"]), "curves": curves,
+        "stations": web_stations(cfg, X["dong_markets"]), "curves": curves, "rent": web_rent(cfg, market_tables["markets"]),
     })
 
 
@@ -2978,6 +2980,359 @@ def web_stations(cfg: dict, dong_markets: pd.DataFrame) -> dict:
                     rows.append({"name": nm, "lon": round(float(lon), 6), "lat": round(float(lat), 6), "n": len(g)})
             out[region] = sorted(rows, key=lambda r: (r["name"], r["lon"]))
     return out
+
+
+RENT_SOURCE = ("한국부동산원 부동산통계정보시스템(R-ONE) 「임대동향 지역별 임대료(2024년3분기~)_소규모 상가」, 1층 기준 ㎡당 임대료(천원/㎡). "
+               "부가 데이터셋 17")
+
+
+def web_rent(cfg: dict, markets: pd.DataFrame) -> dict:
+    """
+    웹 "월 임대료 부담률" 탭의 임대료 표를 만듦 (부가 데이터셋 17, 한국부동산원 소규모 상가 1층 ㎡당 임대료)
+    입력: cfg 설정(paths.raw.rent, web.rent, weather.episode.events.rain·heat.value, web.curves.rain_grid·temp_grid) /
+       markets 상권 표(main 상권 정의, market_id·region)
+    출력: dict (JSON용) — links[{market_id, region, name(한국부동산원 상권), rent(달 → ㎡당 임대료, 천원/㎡)}], month_quarter(달 → 분기 이름),
+       pyeong(평수 슬라이더 {min, max, step, start}, 평), m2_per_pyeong(㎡/평), scenario(가정 시나리오 처음 값: rain_mm·rain_days·temp_c·heat_days),
+       scenario_range(rain_mm·temp_c 슬라이더 [최소, 최대]), source(출처 글)
+    알고리즘
+    1. 임대료 표(cp949, 머리글 3줄: 분기 / "임대료" / "천원/㎡")를 읽어 web.rent.area의 시도·권역 행만 남김 (권역 전체 행은 뺌)
+    2. 연결(web.rent.links)마다 상권 id가 상권 표에 있는지, 한국부동산원 상권 이름이 그 행에 한 번씩 있는지 확인함
+    3. 달마다 그 달 분기(web.rent.month_quarter) 열의 값을 붙임
+    4. 슬라이더 범위: 일강수량 = 강수일 기준 ~ 일강수량 곡선 격자 끝, 일최고기온 = 폭염 기준 ~ 기온 곡선 격자 끝
+    """
+    rent_cfg = get(cfg, "web.rent")
+    path = paths()["raw"]["rent"]
+    header = path.read_text(encoding="cp949").splitlines()[0].split(",")
+    table = pd.read_csv(path, encoding="cp949", header=None, skiprows=3)
+    table.columns = ["no", "sido", "area", "name"] + header[4:]
+    area = rent_cfg["area"]
+    rows = table[table["sido"].eq(area["sido"]) & table["area"].eq(area["region"]) & table["name"].ne(area["region"])]
+    assert rows["name"].is_unique, "임대료 표의 상권 이름이 겹친다"
+    rows = rows.set_index("name")
+    region_of = markets.set_index("market_id")["region"]
+    links = []
+    for market_id, name in rent_cfg["links"].items():
+        assert market_id in region_of.index, f"상권 표에 없는 상권 id: {market_id}"
+        assert name in rows.index, f"임대료 표({area['sido']} {area['region']})에 없는 상권 이름: {name}"
+        links.append({"market_id": market_id, "region": region_of[market_id], "name": name,
+                      "rent": {str(month): float(rows.loc[name, quarter]) for month, quarter in rent_cfg["month_quarter"].items()}})
+    return {"links": links, "month_quarter": {str(month): quarter for month, quarter in rent_cfg["month_quarter"].items()},
+            "pyeong": rent_cfg["pyeong"], "m2_per_pyeong": rent_cfg["m2_per_pyeong"], "scenario": rent_cfg["scenario"],
+            "scenario_range": {"rain_mm": [get(cfg, "weather.episode.events.rain.value"), get(cfg, "web.curves.rain_grid")["max"]],
+                               "temp_c": [get(cfg, "weather.episode.events.heat.value"), get(cfg, "web.curves.temp_grid")["max"]]},
+            "source": RENT_SOURCE}
+
+
+# ==============================================================================================================
+# 웹 "월 임대료 부담률" 탭의 계산을 파이썬으로 다시 함 (09 노트북 점검. 웹 app.js와 같은 식을 같은 data.js 값으로)
+#   상권 m, 달 M, 웹 업종 묶음 b. 금액: data.js는 만 원, 임대료는 천원/㎡
+#   실제 이상기상: S_b = 그 달 실제 매출, S0_b = 이상기상이 없었다면의 매출(폭염일 일최고기온 → 기준 기온, 강수일 일강수량 → 0mm),
+#     r = Σ_b w_b × r_b (w_b = S0_b ÷ Σ S0, r_b = S_b ÷ S0_b − 1), c = 한 달 임대료 ÷ (Σ S0 ÷ 점포 수) × 100, c_s = c ÷ (1 + r)
+#   가정 시나리오: 실제 그 달에 일강수량 X mm인 날 n일, 일최고기온 T℃인 날 m일을 더한 기댓값 (비는 강수일이 아닌 날, 더위는 폭염일이 아닌 날에서 먼저 고름)
+# ==============================================================================================================
+WON_PER_MANWON = 10_000           # 만 원 → 원
+WON_PER_THOUSAND = 1_000          # 천원 → 원
+
+
+def _rent_curve_log(data: dict, region: str, group: str, temp: float, rain: float) -> float:
+    """
+    업종 묶음의 날씨 곡선 값 (app.js weatherLog와 같은 식)
+    입력: data 웹 데이터 사전 / region 지역 / group 업종 묶음 / temp 일최고기온(℃) / rain 일강수량(mm)
+    출력: 기온 곡선 + 강수 곡선 (log 비율, 격자 사이 선형 보간, 격자 밖은 끝값)
+    알고리즘
+    1. 기온 격자와 강수 격자에서 각 곡선을 선형 보간해 더함
+    """
+    curves = data["curves"]
+    return float(np.interp(temp, curves["temp_grid"], curves["temp"]["lr"][region][group])
+                 + np.interp(rain, curves["rain_grid"], curves["rain"]["lr"][region][group]))
+
+
+def _rent_month_days(data: dict, month: int) -> list[int]:
+    """
+    그 달의 날 번호 목록
+    입력: data 웹 데이터 사전 / month 달(7~12)
+    출력: 날 번호(0~183) 목록
+    알고리즘
+    1. 날짜 글자의 달이 month인 날의 번호를 모음
+    """
+    return [i for i, day in enumerate(data["days"]) if int(day[5:7]) == month]
+
+
+def _rent_market_inputs(data: dict, link: dict) -> tuple[dict, list[str], int]:
+    """
+    연결 상권의 웹 업종 묶음 구성, 몫이 있는 묶음, 점포 수
+    입력: data 웹 데이터 사전 / link 임대료 표의 연결 하나(web_rent links)
+    출력: (구성 {묶음: {n, share}}, 몫이 있는 곡선 묶음 목록, 곡선 묶음의 점포 수 합)
+    알고리즘
+    1. 곡선이 있는 웹 업종 묶음 가운데 상권 몫이 0보다 큰 묶음을 고름
+    2. 점포 수는 곡선이 있는 묶음의 점포 수를 더함 (매출과 같은 묶음 범위)
+    """
+    region = link["region"]
+    composition = data["markets"]["market_comp"][link["market_id"]]
+    curve_groups = [g["id"] for g in data["groups"] if g["id"] in data["curves"]["temp"]["lr"][region]]
+    groups = [g for g in curve_groups if composition.get(g, {}).get("share", 0) > 0]
+    stores = sum(c["n"] for g, c in composition.items() if g in curve_groups)
+    return composition, groups, stores
+
+
+def rent_month_table(data: dict, month: int, pyeong: float) -> tuple[pd.DataFrame, dict, dict]:
+    """
+    연결 상권마다 그 달 실제 이상기상의 부담률을 냄 (app.js monthBurden과 같은 식)
+    입력: data 웹 데이터 사전(rent 포함) / month 달(7~12) / pyeong 평수
+    출력: (상권 표 — market_id 행, S·S0(만 원), r, r_total(Σ S ÷ Σ S0 − 1), c·c_s(%), c_s_direct(실제 매출로 바로 낸 부담률 %),
+       heat·rain·both(폭염만·강수만·둘 다 온 날의 기여 합), day_sum(날짜별 기여 합), burden_sum(날짜별 부담률 기여 합 %p) /
+       상권 → 날짜별 표(day 행: kind, contrib, burden_contrib) / 상권 → 업종 묶음별 표(group 행: stores, w, r_b, contrib, c_b, c_s_b))
+    알고리즘
+    1. 묶음 b·날 d마다 실제 매출과 이상기상이 없었다면의 매출(폭염일 기온 → 기준 기온, 강수일 강수량 → 0mm)을 모음
+    2. r = Σ_b w_b × r_b, c = 한 달 임대료 ÷ (Σ S0 ÷ 점포 수) × 100, c_s = c ÷ (1 + r)
+    3. 날짜별 기여 e_d = (S_d − S0_d) ÷ Σ S0, 부담률 기여 = −c × e_d ÷ (1 + r)
+    """
+    rent = data["rent"]
+    days = _rent_month_days(data, month)
+    rows, day_tables, group_tables = [], {}, {}
+    for link in rent["links"]:
+        region = link["region"]
+        weather = data["weather"][region]
+        base_temp = data["curves"]["base_temp"][region]
+        composition, groups, stores = _rent_market_inputs(data, link)
+
+        def kind_of(day):
+            """
+            그날의 이상기상 종류
+            입력: day 날 번호
+            출력: "both"(폭염일이면서 강수일) / "heat"(폭염만) / "rain"(강수만) / 이상기상이 아니면 None
+            알고리즘
+            1. 지역 날씨의 폭염일·강수일 표시를 봄
+            """
+            if weather["heat"][day] and weather["rain"][day]:
+                return "both"
+            return "heat" if weather["heat"][day] else "rain" if weather["rain"][day] else None
+
+        actual = {g: 0.0 for g in groups}
+        no_event = {g: 0.0 for g in groups}
+        per_day = {}
+        for day in days:
+            quiet_temp = base_temp if weather["heat"][day] else weather["tmax"][day]
+            quiet_rain = 0.0 if weather["rain"][day] else weather["rain_mm"][day]
+            day_actual = day_no_event = 0.0
+            for g in groups:
+                sales = data["region_daily"][region][g][day] * composition[g]["share"]
+                ratio = np.exp(_rent_curve_log(data, region, g, quiet_temp, quiet_rain) - _rent_curve_log(data, region, g, weather["tmax"][day], weather["rain_mm"][day]))
+                actual[g] += sales
+                no_event[g] += sales * ratio
+                day_actual += sales
+                day_no_event += sales * ratio
+            per_day[day] = (day_actual, day_no_event)
+        total_actual, total_no_event = sum(actual.values()), sum(no_event.values())
+        change_rate = sum(no_event[g] / total_no_event * (actual[g] / no_event[g] - 1) for g in groups if no_event[g] > 0)
+        monthly_rent = pyeong * rent["m2_per_pyeong"] * link["rent"][str(month)] * WON_PER_THOUSAND
+        burden = monthly_rent / (total_no_event * WON_PER_MANWON / stores) * 100
+        day_table = pd.DataFrame([{"day": day, "kind": kind_of(day), "contrib": (a - q) / total_no_event,
+                                   "burden_contrib": -burden * ((a - q) / total_no_event) / (1 + change_rate)}
+                                  for day, (a, q) in per_day.items() if kind_of(day)], columns=["day", "kind", "contrib", "burden_contrib"]).set_index("day")
+        group_table = pd.DataFrame([{"group": g, "stores": composition[g]["n"], "w": no_event[g] / total_no_event, "r_b": actual[g] / no_event[g] - 1, "S0_b": no_event[g]}
+                                    for g in groups if no_event[g] > 0]).set_index("group")
+        group_table["contrib"] = group_table["w"] * group_table["r_b"]
+        group_table["c_b"] = monthly_rent / (group_table["S0_b"] * WON_PER_MANWON / group_table["stores"].where(group_table["stores"] > 0)) * 100
+        group_table["c_s_b"] = group_table["c_b"] / (1 + group_table["r_b"])
+        day_tables[link["market_id"]], group_tables[link["market_id"]] = day_table, group_table
+        rows.append({"market_id": link["market_id"], "region": region, "rent_name": link["name"], "month": month, "S": total_actual, "S0": total_no_event,
+                     "r": change_rate, "r_total": total_actual / total_no_event - 1, "c": burden, "c_s": burden / (1 + change_rate),
+                     "c_s_direct": monthly_rent / (total_actual * WON_PER_MANWON / stores) * 100,
+                     **{kind: day_table.loc[day_table["kind"].eq(kind), "contrib"].sum() for kind in ("heat", "rain", "both")},
+                     "day_sum": sum((a - q) / total_no_event for a, q in per_day.values()), "burden_sum": day_table["burden_contrib"].sum()})
+    return pd.DataFrame(rows).set_index("market_id"), day_tables, group_tables
+
+
+def _rent_pick_chance(days: list[int], is_event, count: int) -> dict:
+    """
+    가정 시나리오에서 날마다 뽑힐 확률 (app.js pickChance와 같은 규칙)
+    입력: days 그 달 날 번호 / is_event 날 → 이미 그 이상기상인지 / count 더하는 날 수
+    출력: dict {날: 확률} — 이상기상이 아닌 날에서 먼저 count일, 넘치면 남은 수만큼 이상기상인 날에서 (고르게 무작위)
+    알고리즘
+    1. 이상기상이 아닌 날은 min(count, 그 날 수) ÷ 그 날 수
+    2. count가 그보다 많으면 이상기상인 날은 (count − 이상기상이 아닌 날 수) ÷ 이상기상인 날 수, 아니면 0
+    """
+    plain = [d for d in days if not is_event(d)]
+    already = [d for d in days if is_event(d)]
+    chance = {d: min(count, len(plain)) / len(plain) for d in plain}
+    chance.update({d: (count - len(plain)) / len(already) if count > len(plain) else 0.0 for d in already})
+    return chance
+
+
+def rent_scenario_table(data: dict, month: int, scenario: dict, pyeong: float) -> tuple[pd.DataFrame, dict]:
+    """
+    연결 상권마다 가정 시나리오의 부담률을 냄 (app.js scenarioBurden과 같은 식)
+    입력: data 웹 데이터 사전(rent 포함) / month 달 / scenario {rain_mm X, rain_days n, temp_c T, heat_days m} / pyeong 평수
+    출력: (상권 표 — market_id 행, S·S_scenario(만 원), r_s, c(실제 그 달 부담률 %), c_s(%) / 상권 → 업종 묶음별 표(group 행: w, r_b, contrib))
+    알고리즘
+    1. 비 n일·더위 m일이 뽑힐 날마다의 확률 p_d (비와 더위는 따로 고름)
+    2. S'_{d,b} = S_{d,b} × (1 + p_d^비 × (ρ^비 − 1)) × (1 + p_d^더위 × (ρ^더위 − 1)), ρ = exp(바꾼 날씨의 곡선 − 그날 실제 날씨의 곡선)
+    3. r_s = Σ_b w_b(실제 매출 비중) × (Σ_d S' ÷ Σ_d S − 1), c = 한 달 임대료 ÷ (Σ S ÷ 점포 수) × 100, c_s = c ÷ (1 + r_s)
+    """
+    rent = data["rent"]
+    days = _rent_month_days(data, month)
+    rows, group_tables = [], {}
+    for link in rent["links"]:
+        region = link["region"]
+        weather = data["weather"][region]
+        rain_chance = _rent_pick_chance(days, lambda d: weather["rain"][d], min(scenario["rain_days"], len(days)))
+        heat_chance = _rent_pick_chance(days, lambda d: weather["heat"][d], min(scenario["heat_days"], len(days)))
+        composition, groups, stores = _rent_market_inputs(data, link)
+        actual = {g: 0.0 for g in groups}
+        changed = {g: 0.0 for g in groups}
+        for day in days:
+            for g in groups:
+                sales = data["region_daily"][region][g][day] * composition[g]["share"]
+                now = _rent_curve_log(data, region, g, weather["tmax"][day], weather["rain_mm"][day])
+                rain_ratio = np.exp(_rent_curve_log(data, region, g, weather["tmax"][day], scenario["rain_mm"]) - now)
+                heat_ratio = np.exp(_rent_curve_log(data, region, g, scenario["temp_c"], weather["rain_mm"][day]) - now)
+                actual[g] += sales
+                changed[g] += sales * (1 + rain_chance[day] * (rain_ratio - 1)) * (1 + heat_chance[day] * (heat_ratio - 1))
+        total = sum(actual.values())
+        live = [g for g in groups if actual[g] > 0]
+        change_rate = sum(actual[g] / total * (changed[g] / actual[g] - 1) for g in live)
+        monthly_rent = pyeong * rent["m2_per_pyeong"] * link["rent"][str(month)] * WON_PER_THOUSAND
+        burden = monthly_rent / (total * WON_PER_MANWON / stores) * 100
+        group_table = pd.DataFrame([{"group": g, "w": actual[g] / total, "r_b": changed[g] / actual[g] - 1} for g in live]).set_index("group")
+        group_table["contrib"] = group_table["w"] * group_table["r_b"]
+        group_tables[link["market_id"]] = group_table
+        rows.append({"market_id": link["market_id"], "S": total, "S_scenario": sum(changed[g] for g in live), "r_s": change_rate,
+                     "c": burden, "c_s": burden / (1 + change_rate)})
+    return pd.DataFrame(rows).set_index("market_id"), group_tables
+
+
+def rent_scenario_monte_carlo(data: dict, month: int, market_id: str, scenario: dict, draws: int = 4000, seed: int = 0) -> tuple[float, float]:
+    """
+    가정한 날을 실제로 무작위로 골라 r_s를 여러 번 내고 평균함 (rent_scenario_table 기댓값 식 점검용)
+    입력: data 웹 데이터 사전 / month 달 / market_id 연결 상권 / scenario {rain_mm, rain_days, temp_c, heat_days} / draws 횟수 / seed 난수 시작값
+    출력: (r_s 평균, 평균의 표준오차)
+    알고리즘
+    1. 날마다 실제 매출, 비만 바꾼 매출, 더위만 바꾼 매출, 둘 다 바꾼 매출(Σ_b)을 미리 냄
+    2. 매번 이상기상이 아닌 날에서 먼저(넘치면 이상기상인 날에서) 비 n일과 더위 m일을 따로 뽑아 그 달 매출을 냄
+    """
+    link = next(link for link in data["rent"]["links"] if link["market_id"] == market_id)
+    region = link["region"]
+    weather = data["weather"][region]
+    days = _rent_month_days(data, month)
+    composition, groups, _ = _rent_market_inputs(data, link)
+    by_day = {}
+    for day in days:
+        base = rain_only = heat_only = both = 0.0
+        for g in groups:
+            sales = data["region_daily"][region][g][day] * composition[g]["share"]
+            now = _rent_curve_log(data, region, g, weather["tmax"][day], weather["rain_mm"][day])
+            rain_ratio = np.exp(_rent_curve_log(data, region, g, weather["tmax"][day], scenario["rain_mm"]) - now)
+            heat_ratio = np.exp(_rent_curve_log(data, region, g, scenario["temp_c"], weather["rain_mm"][day]) - now)
+            base += sales
+            rain_only += sales * rain_ratio
+            heat_only += sales * heat_ratio
+            both += sales * rain_ratio * heat_ratio
+        by_day[day] = (base, rain_only, heat_only, both)
+    total = sum(v[0] for v in by_day.values())
+    rng = np.random.default_rng(seed)
+
+    def draw(is_event, count):
+        """
+        가정한 날을 한 번 무작위로 고름
+        입력: is_event 날 → 이미 그 이상기상인지 / count 고를 날 수
+        출력: 고른 날 번호 집합
+        알고리즘
+        1. 이상기상이 아닌 날에서 count일을 뽑고, 모자라면 그 날을 모두 넣고 이상기상인 날에서 남은 수를 뽑음
+        """
+        plain = [d for d in days if not is_event(d)]
+        already = [d for d in days if is_event(d)]
+        if count <= len(plain):
+            return set(rng.choice(plain, size=count, replace=False).tolist()) if count else set()
+        return set(plain) | set(rng.choice(already, size=count - len(plain), replace=False).tolist())
+
+    results = []
+    for _ in range(draws):
+        rain_days = draw(lambda d: weather["rain"][d], min(scenario["rain_days"], len(days)))
+        heat_days = draw(lambda d: weather["heat"][d], min(scenario["heat_days"], len(days)))
+        month_total = sum(v[3] if (d in rain_days and d in heat_days) else v[1] if d in rain_days else v[2] if d in heat_days else v[0]
+                          for d, v in by_day.items())
+        results.append(month_total / total - 1)
+    results = np.array(results)
+    return float(results.mean()), float(results.std(ddof=1) / np.sqrt(draws))
+
+
+def rent_burden_checks(data: dict) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """
+    웹 "월 임대료 부담률" 탭의 식을 점검하고 달 × 연결 상권 표를 냄 (평수 = 화면의 처음 평수 web.rent.pyeong.start)
+    입력: data 웹 데이터 사전(web_data 결과, rent 포함)
+    출력: (점검 표 — 항목, 결과, 통과(참/거짓) / 부담률 표 — 연결 상권 × 달: region, rent_name, month, r, c, c_s, heat·rain·both(종류별 기여))
+    알고리즘
+    1. 달마다 rent_month_table로 c, r, c_s와 날짜별·업종별 표를 냄
+    2. c_s = c ÷ (1 + r)가 실제 매출로 바로 낸 부담률과 같은지, r = Σ_b w_b × r_b = Σ S ÷ Σ S0 − 1인지,
+       날짜별·종류별·업종별 기여의 합이 r(부담률 기여의 합이 c_s − c)인지, 같은 업종의 r_b가 연결 상권 사이에 같은지 봄
+    3. 이상기상일이 없는 달은 r = 0인지 봄
+    4. 08 노트북 반사실 비율 (1 + 반사실)/(1 + 적합값)로 낸 r과 견줌 (웹은 같은 비를 격자로 보간한 곡선으로 냄)
+    5. 가정 시나리오: 더한 날이 없으면 r_s = 0, 기준 c = 실제 부담률, 기댓값 식 = 무작위로 날을 골라 낸 평균(표준오차 4배 안)인지 봄
+    """
+    rent = data["rent"]
+    pyeong = rent["pyeong"]["start"]
+    months = sorted({int(day[5:7]) for day in data["days"]})
+    results = {month: rent_month_table(data, month, pyeong) for month in months}
+    checks = []
+
+    def add(item, value, passed):
+        """
+        점검 한 줄을 더함
+        입력: item 항목 글 / value 결과 글 / passed 통과 여부
+        출력: 없음 (바깥 checks 목록에 덧붙임)
+        알고리즘
+        1. 사전 하나로 만들어 덧붙임
+        """
+        checks.append({"항목": item, "결과": value, "통과": bool(passed)})
+
+    tables = {month: table for month, (table, _, _) in results.items()}
+    formula_gap = max((t["c_s"] / t["c_s_direct"] - 1).abs().max() for t in tables.values())
+    weight_gap = max((t["r"] - t["r_total"]).abs().max() for t in tables.values())
+    day_gap = max((t["day_sum"] - t["r"]).abs().max() for t in tables.values())
+    kind_gap = max((t["heat"] + t["rain"] + t["both"] - t["r"]).abs().max() for t in tables.values())
+    burden_gap = max((t["burden_sum"] - (t["c_s"] - t["c"])).abs().max() for t in tables.values())
+    group_gap = max(abs(groups[m]["contrib"].sum() - table.loc[m, "r"]) for table, _, groups in results.values() for m in table.index)
+    spread = max(pd.concat({m: g["r_b"] for m, g in groups.items()}, axis=1).pipe(lambda x: (x.max(axis=1) - x.min(axis=1)).max())
+                 for _, _, groups in results.values())
+    add("c_s = c ÷ (1 + r)가 실제 매출로 바로 낸 부담률과 같음 (상대 차이 최댓값)", f"{formula_gap:.1e}", formula_gap < 1e-12)
+    add("r = Σ_b w_b × r_b = Σ S ÷ Σ S0 − 1 (차이 최댓값)", f"{weight_gap:.1e}", weight_gap < 1e-12)
+    add("날짜별·종류별 기여의 합 = r, 날짜별 부담률 기여의 합 = c_s − c (차이 최댓값)", f"{max(day_gap, kind_gap):.1e}, {burden_gap:.1e}",
+        max(day_gap, kind_gap) < 1e-12 and burden_gap < 1e-12)
+    add("업종 기여(w_b × r_b)의 합 = r, 같은 업종의 r_b는 연결 상권 사이에 같음 (차이 최댓값)", f"{group_gap:.1e}, {spread:.1e}", group_gap < 1e-12 and spread < 1e-12)
+    quiet = [month for month in months if not any(data["weather"][region]["heat"][d] or data["weather"][region]["rain"][d]
+                                                  for region in {link["region"] for link in rent["links"]} for d in _rent_month_days(data, month))]
+    if quiet:
+        zero = max(tables[month]["r"].abs().max() for month in quiet)
+        add(f"이상기상일이 없는 달({', '.join(f'{m}월' for m in quiet)})은 r = 0", f"{zero:.1e}", zero < 1e-15)
+    counterfactual = pd.read_csv(rpath("market", "cell_counterfactual.csv"), dtype={"ksic_group": str}, encoding="utf-8-sig")
+    ratio_of = {(r, k, int(d)): (1 + cf) / (1 + fit) for r, k, d, cf, fit in
+                zip(counterfactual["region"], counterfactual["ksic_group"], counterfactual["day_idx"], counterfactual["cf"], counterfactual["fit"])}
+    worst = 0.0
+    for month in months:
+        for link in rent["links"]:
+            region = link["region"]
+            composition, groups, _ = _rent_market_inputs(data, link)
+            actual = no_event = 0.0
+            for day in _rent_month_days(data, month):
+                for g in groups:
+                    sales = data["region_daily"][region][g][day] * composition[g]["share"]
+                    actual += sales
+                    no_event += sales * ratio_of.get((region, g.split("-")[0], day), 1.0)
+            worst = max(worst, abs(actual / no_event - 1 - tables[month].loc[link["market_id"], "r"]))
+    add("08 노트북 반사실 비율로 낸 r과의 차이 (최댓값, 웹은 곡선을 격자로 보간)", f"{worst * 100:.3f}%p", worst < 1e-3)
+    scenario = rent["scenario"]
+    zero_gap = max(rent_scenario_table(data, month, {**scenario, "rain_days": 0, "heat_days": 0}, pyeong)[0]["r_s"].abs().max() for month in months)
+    base_gap = max((rent_scenario_table(data, month, scenario, pyeong)[0]["c"] / tables[month]["c_s"] - 1).abs().max() for month in months)
+    add("가정 시나리오: 더한 날이 없으면 r_s = 0, 기준 c = 실제 이상기상 보기의 실제 부담률", f"{zero_gap:.1e}, {base_gap:.1e}", zero_gap < 1e-15 and base_gap < 1e-12)
+    market = rent["links"][0]["market_id"]
+    for month, setting in [(months[0], scenario), (months[0], {"rain_mm": 80, "rain_days": 28, "temp_c": 37, "heat_days": 20})]:
+        expected = rent_scenario_table(data, month, setting, pyeong)[0].loc[market, "r_s"]
+        mean, se = rent_scenario_monte_carlo(data, month, market, setting)
+        add(f"가정 시나리오 기댓값 식 = 날을 4,000번 무작위로 골라 낸 평균 ({month}월, {setting})", f"식 {expected * 100:.4f}%, 평균 {mean * 100:.4f}% (표준오차 {se * 100:.4f}%p)",
+            abs(expected - mean) <= 4 * se + 1e-12)
+    burden_table = pd.concat([t[["region", "rent_name", "month", "r", "c", "c_s", "heat", "rain", "both"]] for t in tables.values()]).reset_index()
+    return pd.DataFrame(checks), burden_table
 
 
 def write_web_data(d: dict, path) -> object:

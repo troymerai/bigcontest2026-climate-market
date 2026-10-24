@@ -158,6 +158,8 @@ SCHEMA = {
     "web.dong.simplify_m": _u(), "web.response_cards": _u(), "web.dummy": _u(kind=MAP),
     "web.market_names": _u(kind=MAP), "web.market_label.main_dong": _u(["most_stores"]), "web.market_label.order": _u(["n_store_desc"]),
     "web.stations.merge_same_name_m": _u(), "web.stations.max_outside_m": _u(),
+    "web.rent.area": _u(kind=MAP), "web.rent.month_quarter": _u(kind=MAP), "web.rent.links": _u(kind=MAP),
+    "web.rent.pyeong": _u(kind=MAP), "web.rent.m2_per_pyeong": _u(), "web.rent.scenario": _u(kind=MAP),
     # 팀 모델링 (노트북 04·05·06, code/modeling.py)
     "modeling.table": _u(), "modeling.excluded_industries": _u(), "modeling.datasets": _u(),
     "modeling.team_results_dir": _u(), "modeling.team_holdout_reference": _u(),

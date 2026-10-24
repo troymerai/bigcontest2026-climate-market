@@ -26,10 +26,10 @@
 ├── notebooks/01~11            분석 노트북 (10: 지원 대상과 대응 — 지금은 예상 피해 규모만, 11: 예산 배분 — 작성 중)
 ├── tools/strip_outputs.py     노트북 출력 지우기 필터 (.gitattributes. 노트북을 출력과 함께 내므로 꺼 둠)
 ├── dataset/
-│   ├── raw/                   원자료 01~16 (올리지 않음) + README_dataset.txt, MANIFEST.csv, 출처표.csv
+│   ├── raw/                   원자료 01~16과 부가 데이터셋 17 (올리지 않음) + README_dataset.txt, MANIFEST.csv, 출처표.csv
 │   ├── processed/             전처리 결과 (올리지 않음)
 │   └── results/               노트북 결과 (올리지 않음. 05_예측_성능의 겹 표 fold_table.csv만 올림)
-├── web/                       웹페이지 "날짜로 보기" (index.html, app.js, style.css, vendor/, data/data.js). data.js는 노트북 09가 만들고, 심사용 배포를 위해 함께 올림
+├── web/                       웹페이지, 탭 두 개 "날짜로 보기"·"월 임대료 부담률" (index.html, app.js, style.css, vendor/, data/data.js). data.js는 노트북 09가 만들고, 심사용 배포를 위해 함께 올림
 └── docs/
     ├── A3_부가_데이터_항목.md
     └── team_modeling/         노트북이 대조에 읽는 팀원 R 결과
@@ -50,7 +50,7 @@ conda activate 26bigcontest
 
 ### 2. 원자료
 
-- 원자료 01\~16을 `dataset/raw/`에 그대로 넣습니다(압축을 풀지 않음). 원자료는 저장소에 올리지 않습니다. 파일 이름과 내용은 `dataset/raw/README_dataset.txt`, 출처와 수집 방법은 `dataset/raw/출처표.csv`에 있습니다.
+- 원자료 01\~16과 부가 데이터셋 17(한국부동산원 소규모 상가 임대료, 웹의 "월 임대료 부담률" 탭에만 씀)을 `dataset/raw/`에 그대로 넣습니다(압축을 풀지 않음). 원자료는 저장소에 올리지 않습니다. 파일 이름과 내용은 `dataset/raw/README_dataset.txt`, 출처와 수집 방법은 `dataset/raw/출처표.csv`에 있습니다.
 - 넣은 파일이 결과를 만든 파일과 같은지는 `run_all.py`가 `dataset/raw/MANIFEST.csv`의 sha256으로 확인합니다.
 - 노트북은 출력(표와 그림)이 든 채로 들어 있어, 돌리지 않고도 결과를 볼 수 있습니다.
 
@@ -71,5 +71,5 @@ python run_all.py --only 10        # 지원 대상과 대응(예상 피해 규�
   원자료나 `settings.md`의 `allocation` 절을 바꿨으면 `dataset/results/allocation/` 폴더를 지우고 돌립니다.
 - 08~10은 04 노트북이 저장한 팀 모형(`dataset/results/04_효과_모형/hgam_models.pkl`)을 읽으므로 04 뒤에 돌립니다. 10은 08의 결과(`term_effects.csv`)를 읽으므로 08 뒤에 돌립니다.
   효과의 부트스트랩은 04 노트북이 `modeling.hgam.bootstrap`(200번, 씨앗 2026)으로 합니다.
-- 웹페이지: 노트북 09가 `web/data/data.js`를 만든 뒤 `web/index.html`을 브라우저로 엽니다.
+- 웹페이지: 노트북 09가 `web/data/data.js`를 만든 뒤 `web/index.html`을 브라우저로 엽니다. 탭은 "날짜로 보기"(그날 매출과 날씨를 바꾼 매출)와 "월 임대료 부담률"(이상기상으로 바뀐 점포의 임대료 부담, 가정 시나리오) 두 개입니다.
 - 시드: 팀 모델링의 겹은 `modeling.cv.seed`(2026)로 정하고, R 코드와 같은 겹이 나옵니다. 부트스트랩과 추출의 씨앗은 위와 같아 다시 돌려도 같게 나옵니다.
