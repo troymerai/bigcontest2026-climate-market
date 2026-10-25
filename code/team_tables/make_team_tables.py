@@ -7,9 +7,11 @@
 - 공통 업종 = 두 자료의 업종을 한국표준산업분류(KSIC) 11차 소분류로 모은 뒤, 두 자료의 범위가 맞도록 한쪽에만 있는 업종을 뺀 것
   (공통 업종 17개. 종합병원은 점포 수와 유동인구로 상권에 나눌 근거가 약해 뺌).
   이 폴더의 표 세 개가 정한다 (settings.md는 건드리지 않는다):
-  - common_industries.csv      공통 업종의 이름과 바탕이 되는 KSIC 소분류
+  - common_industries.csv      공통 업종의 이름(KSIC 11차 이름으로 실제 범위를 적은 것)과 바탕이 되는 KSIC 소분류. r_name은 팀원 R 결과의 업종 이름,
+                               r_same_scope는 R 결과와 업종 범위가 같은지(0이면 범위가 달라 R과 견주지 않음)
   - gg_industry_ksic.csv       경기 업종 → 소분류. ksic_group이 '-'인 업종은 공통 업종에 넣지 않는다
-  - gn_industry_excluded.csv   강남·춘천 카드 업종 가운데 공통 업종에 넣지 않는 것. 나머지는 settings.md card.industry_map의 소분류를 그대로 따른다
+  - gn_industry_excluded.csv   강남·춘천 카드 업종 가운데 공통 업종에 넣지 않는 것(reason_inferred = 1이면 이유가 추론). 나머지는 settings.md card.industry_map의 소분류를 그대로 따른다
+  - 업종_대응표.csv            팀 마스터 업종 대응표. 만든 대응표가 이것과 같아야 한다 (다르면 멈춤)
 - 연령대·성별·시간대는 행으로 나누지 않고 열로 붙인다(행으로 나누면 더할 때 같은 매출을 두 번 세기 쉽다).
 - 매출은 새로 추정하지 않고 더하기만 한다. 달력·날씨·이상기상 표시는 분석 함수(code/analysis.py)가 만드는 값이고, 그 정의값은 모두 settings.md에서 읽는다.
 - 결과: dataset/results/team_tables/ (카드 값이 들어 있어 git에 올리지 않는다)
@@ -319,8 +321,9 @@ print("분석 매출 가운데 표에 든 비중(%):", COVER.round(1).to_dict())
 a = GN_MAP.rename("ksic_group").rename_axis("orig_industry").reset_index()
 a = a.assign(data="강남·춘천", orig_code="", share_gangnam=a["orig_industry"].map(GN_IND_SHARE["강남"]).round(2), share_chuncheon=a["orig_industry"].map(GN_IND_SHARE["춘천"]).round(2), confidence="")
 a["in_table"] = (a["ksic_group"].isin(COMMON) & ~a["orig_industry"].isin(GX["industry"])).astype(int)
+GX_REASON = GX.set_index("industry").apply(lambda r: ("[추론] " if str(r["reason_inferred"]) == "1" else "") + r["reason"], axis=1)   # 추론한 이유에만 [추론]
 a["reason"] = np.select([a["in_table"].eq(1), a["orig_industry"].isin(GX["industry"])],
-                        ["소분류는 settings.md card.industry_map", "팀 결정으로 공통 업종에 넣지 않음. [추론] " + a["orig_industry"].map(GX.set_index("industry")["reason"]).fillna("")],
+                        ["소분류는 settings.md card.industry_map", "팀 결정으로 공통 업종에 넣지 않음. " + a["orig_industry"].map(GX_REASON).fillna("")],
                         default="경기에서 이 소분류에 넣은 업종이 없음(짝이 되는 경기 업종이 없거나 공통 업종에 넣지 않음)")
 b = mp.rename(columns={"industry_name": "orig_industry", "card_tpbuz_cd": "orig_code"}).assign(data="경기")
 b["share_gyeonggi"] = b["orig_code"].map(GG_IND_SHARE).round(2)
@@ -333,6 +336,14 @@ mt["_o"] = mt["ksic_group"].map({k: i for i, k in enumerate(COMMON)}).fillna(99)
 mt = mt.sort_values(["in_table", "_o", "data", "orig_industry"], ascending=[False, True, True, True])
 mt = mt[["data", "orig_industry", "orig_code", "in_table", "industry", "ksic_group", "share_gangnam", "share_chuncheon", "share_gyeonggi", "confidence", "reason"]]
 mt.to_csv(OUT / "업종_대응표.csv", index=False, encoding="utf-8-sig")
+MASTER = HERE / "업종_대응표.csv"                                                    # 팀 마스터 업종 대응표 (git에 올림)
+if MASTER.exists():
+    master = pd.read_csv(MASTER, dtype=str, keep_default_na=False, encoding="utf-8-sig")
+    made = pd.read_csv(OUT / "업종_대응표.csv", dtype=str, keep_default_na=False, encoding="utf-8-sig")
+    assert made.equals(master), f"만든 업종 대응표가 팀 마스터({MASTER.name})와 다르다. 정의 파일 세 개나 원자료를 확인한다"
+    print("업종_대응표.csv = 팀 마스터 (code/team_tables/업종_대응표.csv)")
+else:
+    print("팀 마스터 업종 대응표가 없어 대조하지 않음 (code/team_tables/업종_대응표.csv)")
 N_IN = {d_: int(mt.loc[mt["data"].eq(d_), "in_table"].sum()) for d_ in ("강남·춘천", "경기")}
 print(f"업종_대응표.csv: {len(mt)}행 (표에 든 업종: {N_IN})")
 
@@ -400,11 +411,11 @@ t = pd.read_csv("{NAME}.csv", encoding="utf-8-sig", dtype={{"ksic_group": str}},
 매출 비중은 그 지역의 분석 매출 전체(이 표에 없는 업종 포함)에 대한 비중입니다. 경기는 8개 시를 합친 값입니다.
 
 - 공통 업종은 한국표준산업분류(KSIC) 11차 소분류를 바탕으로 하되, 두 자료의 범위를 맞추려고 한쪽에만 있는 업종은 뺐습니다. 그래서 소분류 전체와 똑같지는 않습니다
-  (예: "화장품·의약품 소매"는 소분류 "기타 상품 전문 소매업" 가운데 화장품과 약국만입니다).
+  공통 업종 이름은 KSIC 11차 이름에 실제 범위를 적은 것입니다(예: "기타 상품 전문 소매업 중 의약품·의료용 기구·화장품"은 소분류 478 가운데 화장품과 약국만).
 - 강남·춘천 업종의 소분류는 `settings.md`의 `card.industry_map`(노트북과 같음)을 따랐고, 경기 업종의 소분류는 업종 이름만 보고 정한 것이라 모두 [추론]입니다.
   정한 내용은 저장소의 `code/team_tables/` 아래 `common_industries.csv`, `gg_industry_ksic.csv`, `gn_industry_excluded.csv`에 있습니다.
 - **같은 공통 업종이라도 두 자료의 범위가 똑같지는 않습니다.** 특히 다음 경기 업종은 어긋날 수 있습니다(이유는 `업종_대응표.csv`): {weak_txt}.
-  "연료"는 강남·춘천이 LPG가스를 분석에서 빼서 주유소만 있는데, 경기는 연료 업종이 하나뿐이라 가스·가정용 연료가 섞여 있을 수 있습니다.
+  "연료 소매업"은 강남·춘천이 LPG가스를 분석에서 빼서 주유소만 있는데, 경기는 연료 업종이 하나뿐이라 가스·가정용 연료가 섞여 있을 수 있습니다.
 {('- 모든 지역에 있지 않은 공통 업종: ' + ', '.join(missing) + '.') if missing else '- 공통 업종 ' + str(len(COMMON)) + '개는 ' + str(len(REGIONS)) + '개 지역에 모두 있습니다.'}
 
 ## 이 표에 없는 업종
@@ -471,7 +482,7 @@ t = pd.read_csv("{NAME}.csv", encoding="utf-8-sig", dtype={{"ksic_group": str}},
 
 ```python
 use = t[t["cell_used"] == 1]                               # 빈 날이 많은 칸을 뺀 것
-food = use[use["industry"] == "음식점"]                    # 음식점만: 모든 지역이 같은 업종
+food = use[use["ksic_group"] == "561"]                    # 음식점업만: 모든 지역이 같은 업종
 gn = use[use["data"] == "강남·춘천"]                       # 강남·춘천만 (경기는 "경기")
 day = use.groupby(["region", "date"], as_index=False)["amount"].sum()   # 지역 × 날 매출 (날씨 열은 더하지 말고 first로)
 AGE = [c for c in t.columns if c.startswith("amount_age")]
