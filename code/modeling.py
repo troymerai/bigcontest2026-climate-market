@@ -1,8 +1,8 @@
 """팀 모델링: 업종별 HGAM으로 날씨 효과를 재고, 같은 구조로 예측 성능을 비교한다 (노트북 04·05·06이 부르고, 08~11은 저장한 HGAM을 읽는다).
 
-팀이 R로 쓴 코드를 파이썬으로 옮긴 것이다. 원래 R 코드와 팀원이 R로 돌린 결과표는 docs/team_modeling/ 에 있다.
+팀원 코드(R, 트리 모델은 Python)를 이 저장소의 파이썬으로 옮긴 것이다. 원래 코드와 팀원이 돌린 결과표는 docs/team_modeling/ 에 있다.
 - 업종별 모델 (docs/team_modeling/업종별_모델/): 이 파일의 본문.
-  industry_models.R = 업종마다 HGAM 하나(효과, 주 단위 블록 부트스트랩 구간), industry_cv.R = 업종마다 기준·HGAM·XGBoost·LightGBM의 5겹 비교
+  effects.R = 업종마다 HGAM 하나(효과, 주 단위 블록 부트스트랩 구간), cv_gam.R·cv_tree.py·evaluate.py = 업종마다 기준·HGAM·XGBoost·LightGBM의 5겹 비교
 - Modeling_2 1.1 (팀원이 R로 경기 2025년 떼어 두기를 돌린 보고서): 이 파일의 holdout_predict. 보고서의 대조값은 docs/team_modeling/경기_떼어두기_대조/ 에 있다
 
 HGAM (업종마다 하나, 10개 지역이 다 들어간다)
@@ -212,7 +212,7 @@ def input_spec_table(cfg: dict) -> pd.DataFrame:
 
 
 # ==============================================================================================================
-# 2. 겹 나누기: 연도 × 월 층화, 날짜 단위 (팀원 industry_cv.R과 같은 규칙)
+# 2. 겹 나누기: 연도 × 월 층화, 날짜 단위 (팀원 cv_gam.R과 같은 규칙)
 #   R 코드와 같은 겹이 나오도록 R의 난수(set.seed 뒤 runif)를 그대로 다시 만든다.
 # ==============================================================================================================
 class RUniformStream:
@@ -256,7 +256,7 @@ class RUniformStream:
 
 def make_folds(table: pd.DataFrame, cfg: dict) -> pd.DataFrame:
     """
-    날짜마다 교차검증 겹 번호를 붙임 (연도 × 월 층화, 날짜 단위, 팀원 industry_cv.R과 같은 규칙)
+    날짜마다 교차검증 겹 번호를 붙임 (연도 × 월 층화, 날짜 단위, 팀원 cv_gam.R과 같은 규칙)
     입력: table 팀 공유 표 (지역 × 업종 × 날 행, date·year·month 열) / cfg 설정(settings.md)
     출력: 표 (날짜 한 행, 날짜 순) — date, year, month, fold(1~n_folds)
     알고리즘
@@ -609,7 +609,7 @@ class LightGBMModel:
 
 
 # ==============================================================================================================
-# 5. HGAM: 업종 하나의 모형 (팀원 industry_models.R의 FORM을 파이썬으로 옮긴 근사)
+# 5. HGAM: 업종 하나의 모형 (팀원 effects.R의 FORM을 파이썬으로 옮긴 근사)
 #   달력 항(지역×연도×월, 지역×요일, 지역별 공휴일·추석 연휴·월말)은 벌점 없는 더미이고,
 #   날씨는 업종 공통 곡선 f, g와 지역별 차이 f_지역, g_지역이다. 곡선의 부드러움(벌점의 크기 λ)은 REML로 고른다.
 # ==============================================================================================================
@@ -711,7 +711,7 @@ class IndustryHGAM:
     """업종 하나의 HGAM. fit(rows)로 맞추고 predict(rows)로 log(1 + 매출)을 예측한다.
 
     settings = settings.md modeling.hgam. use_weather가 False면 날씨 곡선 없이 달력 항만 둔 다중선형회귀다
-    (팀원 industry_cv.R의 "날씨 제외 버전"). extra_smooths = [(열 이름, 기저 크기)]는 업종 공통 곡선을 더 넣을 때 쓴다 (10 노트북의 순피해).
+    (팀원 cv_gam.R의 "날씨 제외 버전"). extra_smooths = [(열 이름, 기저 크기)]는 업종 공통 곡선을 더 넣을 때 쓴다 (10 노트북의 순피해).
     """
 
     def __init__(self, settings: dict, use_weather: bool = True, extra_smooths: tuple = ()):
@@ -1267,7 +1267,7 @@ def prediction_rows(cfg: dict, test: pd.DataFrame, prediction: np.ndarray, **lab
 
 
 # ==============================================================================================================
-# 6. 교차검증: 업종마다, 겹을 하나씩 시험으로 빼고 나머지로 학습 (팀원 industry_cv.R과 같은 구조)
+# 6. 교차검증: 업종마다, 겹을 하나씩 시험으로 빼고 나머지로 학습 (팀원 cv_gam.R·cv_tree.py와 같은 구조)
 # ==============================================================================================================
 def cross_validate(table: pd.DataFrame, folds: pd.DataFrame, cfg: dict, model_names: list[str], log=None
                    ) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -1474,7 +1474,7 @@ def team_holdout_reference(cfg: dict) -> pd.DataFrame:
 
 
 # ==============================================================================================================
-# 9. HGAM 효과: 같은 지역·같은 날에서 날씨만 바꿨을 때의 log 매출 차이 (팀원 industry_models.R의 effects)
+# 9. HGAM 효과: 같은 지역·같은 날에서 날씨만 바꿨을 때의 log 매출 차이 (팀원 effects.R의 effects)
 #   다른 조건이 같을 때의 차이이고, 날씨가 매출을 바꾼 인과 효과가 아니다.
 # ==============================================================================================================
 def fit_effect_models(table: pd.DataFrame, cfg: dict, with_bootstrap: bool = True, log=None) -> HGAMByIndustry:
@@ -1800,22 +1800,20 @@ def set_weather(rows: pd.DataFrame, variable: str, value: float) -> pd.DataFrame
 
 
 # ==============================================================================================================
-# 11. 팀원이 R로 돌린 결과표 읽기 (업종별 모델. 대조용)
+# 11. 팀원 결과표 읽기 (업종별 모델. 대조용. 효과·기준·HGAM은 R, XGBoost·LightGBM은 Python)
 # ==============================================================================================================
 TEAM_INDUSTRY_FILE = common.REPO / "code" / "team_tables" / "common_industries.csv"   # 공통 업종 정의 (팀 공유 표와 같은 파일)
 
 
 def team_industry_table() -> pd.DataFrame:
     """
-    공통 업종 정의 표를 읽음 (공통 업종 이름, 팀원 R 결과의 업종 이름, R과 업종 범위가 같은지)
+    공통 업종 정의 표를 읽음
     입력: 없음 (code/team_tables/common_industries.csv)
-    출력: 표 (공통 업종 17행) — order, common_name, ksic_group, r_name, r_same_scope(1 = R 결과와 범위가 같음)
+    출력: 표 (공통 업종 17행, 모두 글자) — order, common_name(공통 업종 이름), ksic_group(KSIC 소분류)
     알고리즘
-    1. CSV를 글자로 읽고 r_same_scope를 정수로 바꿈
+    1. CSV를 글자로 읽음
     """
-    table = pd.read_csv(TEAM_INDUSTRY_FILE, dtype=str)
-    table["r_same_scope"] = table["r_same_scope"].astype(int)
-    return table
+    return pd.read_csv(TEAM_INDUSTRY_FILE, dtype=str)
 
 
 def team_excluded_card_industries() -> set[str]:
@@ -1829,41 +1827,22 @@ def team_excluded_card_industries() -> set[str]:
     return set(pd.read_csv(TEAM_INDUSTRY_FILE.parent / "gn_industry_excluded.csv", dtype=str)["industry"])
 
 
-def team_same_scope_industries() -> list[str]:
-    """
-    팀원 R 결과와 업종 범위가 같은 공통 업종 이름 목록을 냄 (R과 숫자를 견줄 수 있는 업종)
-    입력: 없음 (code/team_tables/common_industries.csv)
-    출력: 공통 업종 이름 목록
-    알고리즘
-    1. r_same_scope = 1인 줄의 common_name을 모음
-    """
-    table = team_industry_table()
-    return table.loc[table["r_same_scope"].eq(1), "common_name"].tolist()
-
-
 def team_result(cfg: dict, *parts: str) -> pd.DataFrame:
     """
-    팀원 R 결과표 CSV 하나를 읽고 업종 이름을 지금의 공통 업종 이름으로 바꾸고, 범위가 같은 업종 줄만 남김
+    팀원 결과표 CSV 하나를 읽음 (업종 이름이 공통 업종 이름인지 확인)
     입력: cfg 설정(settings.md) / parts modeling.team_results_dir 아래 경로 조각 (폴더, 파일 이름)
-    출력: 표 (CSV와 같은 열, 업종 열(industry 또는 업종)은 공통 업종 이름. 업종 열이 있으면 team_same_scope_industries 업종 줄만)
+    출력: 표 (CSV 그대로)
     알고리즘
     1. 저장소 / team_results_dir / parts 경로의 CSV를 utf-8-sig로 읽음
-    2. 업종 열이 있으면 R의 업종 이름(r_name)을 공통 업종 이름(common_name)으로 바꿈
-       (공통 업종 이름으로 된 결과는 그대로 둠, 둘 다 아닌 이름이 있으면 멈춤)
-    3. 업종 범위가 R과 다른 업종(r_same_scope = 0)의 줄은 뺌 (R 숫자와 견줄 수 없음)
+    2. 업종 열(industry 또는 업종)이 있으면 모든 이름이 공통 업종 이름(common_name)인지 확인함 (아니면 멈춤)
     """
     path = common.REPO / common.get(cfg, "modeling.team_results_dir")
     table = pd.read_csv(path.joinpath(*parts), encoding="utf-8-sig")
-    industries = team_industry_table()
-    rename = dict(zip(industries["r_name"], industries["common_name"]))
-    rename.update(zip(industries["common_name"], industries["common_name"]))
-    same_scope = team_same_scope_industries()
+    known = set(team_industry_table()["common_name"])
     for column in ("industry", "업종"):
         if column in table.columns:
-            unknown = set(table[column]) - set(rename)
-            assert not unknown, f"{'/'.join(parts)}: 공통 업종 정의에 없는 R 업종 이름 {unknown}"
-            table[column] = table[column].map(rename)
-            table = table[table[column].isin(same_scope)].reset_index(drop=True)
+            unknown = set(table[column]) - known
+            assert not unknown, f"{'/'.join(parts)}: 공통 업종 정의에 없는 업종 이름 {unknown}"
     return table
 
 
@@ -1883,23 +1862,16 @@ def team_effects(cfg: dict) -> pd.DataFrame:
 
 def team_cv_by_industry(cfg: dict) -> pd.DataFrame:
     """
-    팀원 R의 업종 × 모델 성능(results_cv/perf_by_industry_long.csv)을 이 파일의 이름·스케일로 바꿔 냄
+    팀원의 업종 × 모델 WAPE(results_cv/perf_by_industry.csv, 업종 한 줄에 모델 네 열)를 긴 표로 바꿔 냄
     입력: cfg 설정(settings.md)
-    출력: 표 (업종 × 모델 행) — industry, model(코드 이름), WAPE(비율), log_MAE, R2_log, WAPE_event(비율), WAPE_without(비율)
+    출력: 표 (업종 × 모델 행) — industry, model(코드 이름), WAPE(비율, 결과표는 % 소수 둘째 자리)
     알고리즘
-    1. CSV를 읽음
-    2. 모델 이름을 TEAM_MODEL_NAMES로 바꾸고, % 열(WAPE, 이상기상일, 날씨 제외)은 100으로 나눠 비율로 바꿈
+    1. CSV를 읽고 모델 열(TEAM_MODEL_NAMES의 이름)을 행으로 내림
+    2. 모델 이름을 코드 이름으로 바꾸고 WAPE를 100으로 나눠 비율로 바꿈
     """
-    raw = team_result(cfg, "results_cv", "perf_by_industry_long.csv")
-    return pd.DataFrame({
-        "industry": raw["industry"],
-        "model": raw["model"].map(TEAM_MODEL_NAMES),
-        "WAPE": raw["WAPE"] / 100,
-        "log_MAE": raw["logMAE"],
-        "R2_log": raw["R2"],
-        "WAPE_event": raw["WAPE_이상기상일"] / 100,
-        "WAPE_without": raw["WAPE_날씨제외"] / 100,
-    })
+    raw = team_result(cfg, "results_cv", "perf_by_industry.csv")
+    long = raw.melt(id_vars="industry", value_vars=list(TEAM_MODEL_NAMES), var_name="model", value_name="WAPE")
+    return pd.DataFrame({"industry": long["industry"], "model": long["model"].map(TEAM_MODEL_NAMES), "WAPE": long["WAPE"] / 100})
 
 
 def team_fold_check(cfg: dict) -> pd.DataFrame:

@@ -7,8 +7,7 @@
 - 공통 업종 = 두 자료의 업종을 한국표준산업분류(KSIC) 11차 소분류로 모은 뒤, 두 자료의 범위가 맞도록 한쪽에만 있는 업종을 뺀 것
   (공통 업종 17개. 종합병원은 점포 수와 유동인구로 상권에 나눌 근거가 약해 뺌).
   이 폴더의 표 세 개가 정한다 (settings.md는 건드리지 않는다):
-  - common_industries.csv      공통 업종의 이름(KSIC 11차 이름으로 실제 범위를 적은 것)과 바탕이 되는 KSIC 소분류. r_name은 팀원 R 결과의 업종 이름,
-                               r_same_scope는 R 결과와 업종 범위가 같은지(0이면 범위가 달라 R과 견주지 않음)
+  - common_industries.csv      공통 업종의 이름(KSIC 11차 이름으로 실제 범위를 적은 것)과 바탕이 되는 KSIC 소분류
   - gg_industry_ksic.csv       경기 업종 → 소분류. ksic_group이 '-'인 업종은 공통 업종에 넣지 않는다
   - gn_industry_excluded.csv   강남·춘천 카드 업종 가운데 공통 업종에 넣지 않는 것(reason_inferred = 1이면 이유가 추론). 나머지는 settings.md card.industry_map의 소분류를 그대로 따른다
   - 업종_대응표.csv            팀 마스터 업종 대응표. 만든 대응표가 이것과 같아야 한다 (다르면 멈춤)
