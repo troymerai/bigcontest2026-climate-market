@@ -524,15 +524,18 @@ evaluation:
 #   효과는 업종마다 HGAM 하나에서 낸다 (팀 결정: 설명할 수 있는 모델 가운데 성능이 가장 좋다고 보아 HGAM을 골랐고,
 #   XGBoost 같은 부스팅 모델은 설명하기 어려워 쓰지 않는다). 기준·다중선형회귀·XGBoost·LightGBM은 같은 겹의 비교표에만 둔다.
 #   경기 떼어 둔 해(06 노트북 2절)는 팀의 R 경기 모델링을 옮긴 것이고, 그 R 값은 docs/team_modeling/경기_떼어두기_대조/ 에 있다.
-#   업종별 모델의 원래 R 코드와 팀원이 R로 돌린 결과표는 docs/team_modeling/업종별_모델/ 에 있다
+#   업종별 모델의 원래 코드(R, 트리 모델은 Python)와 팀원이 돌린 결과표는 docs/team_modeling/업종별_모델/ 에 있다
 #   이상기상일(폭염일 또는 강수일)은 evaluation.event_days, 떼어 둔 해는 gyeonggi.period.holdout의 값을 그대로 쓴다
 # -----------------------------------------------------------------------------
 modeling:
   # 입력 표: 팀 공유 표 "지역 × 공통 업종 × 날" (code/team_tables/make_team_tables.py가 만든다). paths.results_dir 기준 경로
   table: "team_tables/지역_업종_날.parquet"
-  # 분석에서 빼는 공통 업종 (공통 업종 이름, code/team_tables/common_industries.csv). 비어 있으면 팀 공유 표의 공통 업종 17개를 모두 분석한다
-  #   뺄 업종을 정할 때 보는 값: log(1 + 하루 매출)에서 연도·월 평균과 요일 평균을 빼고 공휴일·추석 연휴를 뺀 나머지의 표준편차 (하루 매출이 크게 흔들리는 업종)
-  excluded_industries: []
+  # 분석에서 빼는 공통 업종 (팀 결정. 팀 공유 표의 공통 업종 17개 가운데 4개를 빼 13개를 분석한다. 이름은 code/team_tables/common_industries.csv)
+  #   하루 결제 건수가 적고 건당 금액이 커서, 달·요일·공휴일 효과를 빼고도 하루 매출이 크게 흔들리는 업종이다:
+  #   log(1 + 하루 매출)에서 연도·월 평균과 요일 평균을 빼고 공휴일·추석 연휴를 뺀 나머지의 표준편차가 강남·춘천과 경기 두 자료 모두에서 상위 4개
+  #   (강남·춘천 0.24~0.41, 경기 0.19~0.30. 나머지 13개 업종은 강남·춘천 0.24 이하, 경기 0.17 이하)
+  #   이 기준은 업종을 뺀 뒤에 잰 것이다. 팀 공유 표에는 17개가 모두 있다
+  excluded_industries: ["기타 생활용품 소매업 (악기 제외)", "가전제품 및 정보통신장비 소매업", "자동차 및 모터사이클 수리업", "일반 및 생활 숙박시설 운영업"]
   # 성능을 따로 내는 자료 (팀 공유 표의 data 열). 두 자료는 집계 기준이 달라 금액을 견주지 않는다
   datasets: ["강남·춘천", "경기"]
   # 팀원이 R로 돌린 결과표 폴더 (저장소 기준, 업종별 모델). 효과와 성능을 대조한다
@@ -554,7 +557,7 @@ modeling:
   # 비교 모델의 연속형 입력 스케일링: z-점수. 평균·표준편차는 학습 자료로만 계산해 시험 자료에 그대로 적용한다 (HGAM은 원래 단위 ℃, mm)
   scaling: "zscore_train_only"
   # 교차검증: 날짜 단위 5겹. 연도 × 월마다 날짜를 섞어 겹마다 모든 연도·월의 날짜 수를 맞춘다 (관측 기간 안의 날을 맞히는 보간 성능)
-  #   같은 날짜의 모든 지역은 같은 겹이다 (강남·춘천과 경기의 2025년 같은 날도). 팀원 industry_cv.R과 같은 규칙
+  #   같은 날짜의 모든 지역은 같은 겹이다 (강남·춘천과 경기의 2025년 같은 날도). 팀원 cv_gam.R과 같은 규칙
   #   rng: R 코드와 같은 겹이 나오도록 R의 set.seed(seed) 뒤 runif() 난수를 그대로 다시 만든다. 난수는 날짜가 표에 처음 나오는 순서대로 붙인다
   cv:
     n_folds: 5
@@ -562,7 +565,7 @@ modeling:
     unit: "date"
     rng: "r_mersenne_twister_runif"
     strata: ["year", "month"]
-  # 트리 모델: 튜닝 없이 고정 설정 (R 코드와 같은 값). xgboost의 seed는 R 코드에 없는 값이라 여기서 정했다
+  # 트리 모델: 튜닝 없이 고정 설정 (팀원 코드와 같은 값). xgboost의 seed는 팀원 코드에 없는 값이라 여기서 정했다
   xgboost:
     n_rounds: 1000
     params: {objective: "reg:squarederror", eta: 0.05, max_depth: 8, min_child_weight: 5, subsample: 0.8, colsample_bytree: 0.8, seed: 2026}
@@ -576,7 +579,7 @@ modeling:
   wape_goal: 0.10
   # 떼어 둔 해 평가를 하는 자료 (학습 해와 시험 해는 gyeonggi.period.holdout). HGAM은 지역×연도×월 항이 있어 학습에 없는 해를 예측하지 못해 빠진다
   holdout_dataset: "경기"
-  # HGAM (팀원 industry_models.R의 FORM. 업종마다 하나, 10개 지역이 다 들어간다. code/modeling.py 5절)
+  # HGAM (팀원 effects.R의 FORM. 업종마다 하나, 10개 지역이 다 들어간다. code/modeling.py 5절)
   #   log(1 + 매출) = 지역×연도×월 + 지역×요일 + 지역 × (공휴일, 추석 연휴, 월말)
   #                   + s(일최고기온, k = 6) + s(log(1 + 일강수량), k = 5)                          업종 공통 곡선
   #                   + s(일최고기온, 지역, "sz", k = 5) + s(log(1 + 일강수량), 지역, "sz", k = 5)    지역별 곡선 차이 (지역끼리 더하면 0)
