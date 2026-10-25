@@ -4,12 +4,13 @@
     python code/allocation/build_inputs.py      (flow16.py, card_dong.py, stage2_build.py 다음에. 약 1분)
 
 규칙은 settings.md allocation.learn (경기 8개 시, 2025년 7~12월, 점포 2025년 10월). 팀원이 음식점 매출로 만든
-시 → 행정동 배분 틀의 입력과 같은 뜻의 표를 공통 업종 13개 모두에 대해 만든다.
+시 → 행정동 배분 틀의 입력과 같은 뜻의 표를 분석 업종(공통 업종 가운데 modeling.excluded_industries를 뺀 것) 모두에 대해 만든다.
 
 결과 (dataset/results/allocation/경기_학습_입력/, git에 올리지 않는다)
   sales.parquet          시 × 행정동 × 업종(g) × 날의 카드 매출. 행정동은 그 시의 2025년 카드 자료에 나오는 행정동 전부 (매출이 없으면 행이 없다)
   stores.parquet         시 × 행정동 × 업종(g) × 세세분류(subtype)의 점포 수 (상가정보 2025년 10월). 행정동코드를 고친 점포는 fixed 열에 센다
-  flow_month.parquet     시 × 행정동 × 달: 월평균 유동인구(flow_mean), 20~39세(age_20_39), 20~59세(age_20_59), 면적(area_m2). 값은 시각마다의 인구의 평균
+  flow_month.parquet     시 × 행정동 × 달: 월평균 유동인구(flow_mean), 20~39세(age_20_39), 20~59세(age_20_59), 성·연령 8칸(M_20_29 … F_50_59,
+                         settings.md allocation.sex_age_groups), 면적(area_m2). 값은 시각마다의 인구의 평균
   flow_hour.parquet      시 × 행정동 × 달 × 시각(0~23): 그 시각 인구의 평균
   flow_weekday.parquet   시 × 행정동 × 달 × 요일(0 = 월요일): 그 요일 하루 평균 인구(시각 평균)의 평균
   만든_기록.md
@@ -98,6 +99,10 @@ count_columns = [column for column in flow_file.schema_arrow.names if column.end
 young_columns = [f"{sex}_{age}_CNT" for sex in ("M", "F") for age in (20, 25, 30, 35)]
 adult_columns = [f"{sex}_{age}_CNT" for sex in ("M", "F") for age in (20, 25, 30, 35, 40, 45, 50, 55)]
 assert set(young_columns) <= set(count_columns) and set(adult_columns) <= set(count_columns)
+sex_age_groups = common.get(cfg, "allocation.sex_age_groups")                                  # 연령가중 계열의 성·연령 8칸 (5세 구간 두 개씩)
+sex_age_columns = list(sex_age_groups)
+assert all(set(group["gyeonggi"]) <= set(count_columns) for group in sex_age_groups.values())
+flow_columns = ["total", "age_20_39", "age_20_59", *sex_age_columns]
 crosswalk = validation["dong_crosswalk"]
 first_day, last_day = pd.Timestamp(f"{year}-07-01"), pd.Timestamp(f"{year}-12-31")
 parts = []
@@ -113,15 +118,17 @@ for group_index in range(flow_file.num_row_groups):
     part["total"] = part[count_columns].sum(axis=1)
     part["age_20_39"] = part[young_columns].sum(axis=1)
     part["age_20_59"] = part[adult_columns].sum(axis=1)
+    for name, group in sex_age_groups.items():
+        part[name] = part[group["gyeonggi"]].sum(axis=1)
     part["dong"] = part["admi_cd"].astype(str).replace(crosswalk)                              # 결정 D1: 이름만 바뀐 동은 카드의 코드로
-    parts.append(part.groupby(["city", "dong", "date", "time_cd"], as_index=False)[["total", "age_20_39", "age_20_59"]].sum())   # 내·외국인 합 (D3)
+    parts.append(part.groupby(["city", "dong", "date", "time_cd"], as_index=False)[flow_columns].sum())   # 내·외국인 합 (D3)
 flow = pd.concat(parts, ignore_index=True).groupby(["city", "dong", "date", "time_cd"], as_index=False).sum()
 flow["month"] = flow["date"].dt.strftime("%Y%m")
 flow_dongs = flow.groupby("city")["dong"].agg(set)
 missing_flow = {city: sorted(set(dong_universe[city]) - flow_dongs.get(city, set())) for city in cities}
 assert not any(missing_flow.values()), f"유동인구가 없는 카드 행정동이 있다: {missing_flow}"
 flow = flow[[dong in set(dong_universe[city]) for city, dong in zip(flow["city"], flow["dong"])]]
-month_mean = flow.groupby(["city", "dong", "month"], as_index=False)[["total", "age_20_39", "age_20_59"]].mean()
+month_mean = flow.groupby(["city", "dong", "month"], as_index=False)[flow_columns].mean()
 month_mean = month_mean.rename(columns={"total": "flow_mean"})
 area = boundary_area.rename("area_m2").reset_index()
 month_mean = month_mean.merge(area, on=["city", "dong"], how="left")
