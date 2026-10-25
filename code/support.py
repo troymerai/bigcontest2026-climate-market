@@ -377,7 +377,7 @@ def net_ratio_for_cards(cfg: dict, ratios: pd.DataFrame) -> pd.DataFrame:
     """
     카드와 금액에 쓰는 업종별 순피해 비율을 정함
     입력: cfg 설정(settings.md) / ratios 업종별 순피해 표 (13업종, net_ratio_by_industry 결과: loss_same·gain_next·gain_prev 원, net_ratio)
-    출력: 표 (업종 13행) — ksic_group, industry, net_ratio, net_ratio_used(쓰는 비율 0~1), rule(고른 규칙 글); attrs["pooled"] = 전체 비율 (잴 수 없으면 NaN)
+    출력: 표 (분석 업종마다 한 행) — ksic_group, industry, net_ratio, net_ratio_used(쓰는 비율 0~1), rule(고른 규칙 글); attrs["pooled"] = 전체 비율 (잴 수 없으면 NaN)
     알고리즘
     1. 전체 비율 = (당일 손실 합 − 다음 날 합 − 전날 합) ÷ 당일 손실 합, 당일 손실 합이 0 이하면 잴 수 없어 NaN
     2. 업종의 당일 손실이 0 이하면 대체값: 전체 비율, 전체도 잴 수 없으면(예: 폭염일에 경기 매출이 대체로 늘어남) clip_ratio 위 끝(1 = 당일 피해 그대로)
@@ -403,7 +403,7 @@ def net_ratio_by_industry(cells: pd.DataFrame) -> pd.DataFrame:
     """
     업종마다 순피해 비율과 시별 범위를 냄
     입력: cells 칸별 앞뒤 날 표 (시 × 업종, neighbor_day_shares 결과, 원)
-    출력: 표 (업종 13행) — loss_same·gain_next·gain_prev·net(원 합), next_share·prev_share(당일 손실 대비), net_ratio, city_min·city_max(시별 비율 범위),
+    출력: 표 (분석 업종마다 한 행) — loss_same·gain_next·gain_prev·net(원 합), next_share·prev_share(당일 손실 대비), net_ratio, city_min·city_max(시별 비율 범위),
         n_cities(시 수), n_cities_below_1(비율이 1보다 작은 = 되돌아옴이 있는 시 수)
     알고리즘
     1. 칸마다 순피해 = 당일 손실 − 다음 날 되돌아옴 − 전날 변화, 시별 비율 = 순피해 ÷ 당일 손실

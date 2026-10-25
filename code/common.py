@@ -134,7 +134,7 @@ SCHEMA = {
     "subway.stations": _u(kind=MAP), "subway.lines": _u(kind=MAP),
     "warnings.target": _u(kind=MAP), "warnings.types": _u(),
     "market_area.main_snapshot": _u(), "market_area.allocation": _u(["dong_then_market_piece"]),
-    "market_area.no_store_card_industries": _u(), "market_area.split_bundles": _u(kind=MAP), "market_area.vulnerability": _u(kind=MAP),
+    "market_area.no_store_card_industries": _u(), "market_area.split_bundles": _u(kind=MAP), "market_area.bundle_scope": _u(["team_tables"]), "market_area.vulnerability": _u(kind=MAP),
     "market_area.amount_range": _u(kind=MAP), "market_area.scenarios": _u(kind=MAP),
     "market_area.piece_examples": _u(kind=MAP), "market_area.piece_cross_share": _u(),
     "flow.table": _u(["flow_age_pop"]), "flow.dedup": _u(["drop_exact_duplicate_rows"]), "flow.overlay": _u(["point_in_market"]), "flow.age_correction": _u(["card_by_bundle_times_flow_ratio"]),
@@ -175,7 +175,7 @@ SCHEMA = {
     "modeling.hgam": _u(kind=MAP), "modeling.read_at": _u(kind=MAP),
     # 시·구 매출을 행정동과 상권으로 나누기 (code/allocation/, 08·09·11 노트북)
     "allocation.gyeonggi_validation": _u(kind=MAP), "allocation.learn": _u(kind=MAP), "allocation.candidates": _u(kind=MAP),
-    "allocation.reference_method": _u(), "allocation.counterpart_regions": _u(kind=MAP),
+    "allocation.reference_method": _u(), "allocation.counterpart_regions": _u(kind=MAP), "allocation.sex_age_groups": _u(kind=MAP),
     "allocation.gangnam_chuncheon": _u(kind=MAP),
     # 지원 대상 선정과 대응 (노트북 10, code/support.py). 안쪽 키는 support.py가 이름으로 읽는다
     "support.effects": _u(kind=MAP), "support.net_damage": _u(kind=MAP), "support.climatology": _u(kind=MAP),

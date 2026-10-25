@@ -17,6 +17,7 @@ const D = window.WEB_DATA;
 const DAYS = D.days;
 const N_DAYS = DAYS.length;
 const GROUP_IDS = D.groups.map((g) => g.id);
+const N_INDUSTRIES = new Set(GROUP_IDS.map((id) => id.split("-")[0])).size;   // 분석 업종(KSIC 소분류) 수. 종합 소매업은 묶음 셋이 한 업종
 const GROUP_NAME = Object.fromEntries(D.groups.map((g) => [g.id, g.name]));
 const CURVES = D.curves;
 const MAP_SETTINGS = D.meta.map;
@@ -790,7 +791,7 @@ function update() {
     drawOverview("mapScenario", { region, fill: (id) => changeFill(rows[id].rate, scale), labelLines: (id) => [unitName(id), money(rows[id].base + rows[id].change)],
       tooltip: (id) => `${unitName(id)} · ${money(rows[id].base + rows[id].change)} (${money(rows[id].change, true)}, ${percent(rows[id].rate, 2)})`, onPick: pick, onPickMarket: pickMarket });
     $("legend").innerHTML = `행정동을 누르면 상권 확대<br>${formatNumber(ZOOM.markets, 1)}배 넘게 키우면 상권·역 표시`;
-    $("scopeBase").textContent = "분석 업종 13개 · 색 = 그날 추정 매출(진할수록 많음) · 원 가정";
+    $("scopeBase").textContent = `분석 업종 ${N_INDUSTRIES}개 · 색 = 그날 추정 매출(진할수록 많음) · 원 가정`;
     $("scopeScenario").textContent = "색 = 행정동별 변화율 (감소 빨강 · 변화 없음 회색 · 증가 초록) · 이름표 = 바꾼 날씨의 매출";
     $("keyBase").innerHTML = colorKey("그날 매출", [0, 0.25, 0.5, 0.75, 1].map((f) => amountFill(f * max, max)), ["0", money(max / 2), money(max)]);
     $("keyScenario").innerHTML = colorKey("변화율", [-1, -0.5, 0, 0.5, 1].map((f) => changeFill(f * scale, scale)), [percent(-scale, 1), "0%", percent(scale, 1)]);
@@ -798,7 +799,7 @@ function update() {
   drawOverlays();
   renderDetailCard(ratios, rows);
   $("foot").innerHTML = `${MODEL_KR}의 날씨 곡선으로 계산한 조건부 시나리오이며 인과적인 피해액이 아닙니다. 그날 실제 매출 = 지역 업종 묶음의 그날 실제 매출(신한카드 결제) × 행정동·상권 몫(추정 배분),
-    날씨를 바꾸면 = 그날 실제 매출 × exp(곡선(바꾼 날씨) − 곡선(그날 실제 날씨)). 팀 모형의 분석 업종 13개만 보여 주고 더합니다(종합 소매는 편의점·슈퍼·할인점·기타로 나눠 15줄).
+    날씨를 바꾸면 = 그날 실제 매출 × exp(곡선(바꾼 날씨) − 곡선(그날 실제 날씨)). 팀 모형의 분석 업종 ${N_INDUSTRIES}개만 보여 주고 더합니다(종합 소매업은 체인화 편의점·슈퍼마켓 등·그 외 기타로 나눠 ${GROUP_IDS.length}줄).
     곡선은 2025년 관측 범위(${D.regions.map((r) => `${r} 일최고기온 ${temperature(CURVES.obs_min[r])}~${temperature(CURVES.obs_max[r])}, 일강수량 ${rainText(CURVES.rain_obs_max[r])}까지`).join(" / ")}) 밖에서 끝값에 멈춥니다.
     ${D.meta.amount_unit_note}. 계산 방법은 09 노트북에 있습니다.`;
   renderBurdenPanel();
@@ -1146,7 +1147,7 @@ const goToMonth = (month) => goToDay(DAYS.findIndex((d) => +d.slice(5, 7) === mo
 function burdenNotes() {   // 칸 아래 주석 (식, 정의, 자료)
   return [
     "식: c_s(실제 부담률) = c(이상기상이 없었다면의 부담률) ÷ (1 + r), r(이상기상 때문에 바뀐 그 달 매출 변화율) = Σ_b w_b(이상기상이 없었을 때 업종 묶음 b의 그 달 매출 비중) × r_b(묶음 b의 그 달 매출 변화율).",
-    `c = 평수 × ${formatNumber(RENT.m2_per_pyeong, 4)}㎡ × ㎡당 월임대료 ÷ (이상기상이 없었다면의 점포당 그 달 매출) × 100. 한 달 매출은 그 달 날의 상권 추정 매출(분석 업종 13개, 웹 업종 묶음 15개)을 모두 더한 값이고, ` +
+    `c = 평수 × ${formatNumber(RENT.m2_per_pyeong, 4)}㎡ × ㎡당 월임대료 ÷ (이상기상이 없었다면의 점포당 그 달 매출) × 100. 한 달 매출은 그 달 날의 상권 추정 매출(분석 업종 ${N_INDUSTRIES}개, 웹 업종 묶음 ${GROUP_IDS.length}개)을 모두 더한 값이고, ` +
       "점포 수는 그 묶음의 점포 수다. 금액 단위는 원으로 가정했다.",
     `이상기상이 없었다면(08 노트북과 같음): 폭염일(일최고기온 33℃ 이상)은 일최고기온을 기준 기온(${D.regions.map((r) => `${r} ${temperature(CURVES.base_temp[r])}`).join(", ")}, ` +
       "2025년 7~8월 폭염이 아닌 날 일최고기온의 중앙값)으로, 강수일(일강수량 10mm 이상)은 일강수량을 0mm로 바꾸고, 그 밖의 날은 그대로 둔다. 업종 묶음별 변화는 팀 모형(업종별 HGAM)의 날씨 곡선으로 낸다. " +

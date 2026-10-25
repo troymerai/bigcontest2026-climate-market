@@ -101,7 +101,7 @@ def analysis_industries(cfg: dict, table: pd.DataFrame) -> list[str]:
     """
     분석에 쓰는 공통 업종 목록을 냄 (팀 공유 표의 업종에서 뺄 업종을 뺀 것)
     입력: cfg 설정(settings.md) / table 팀 공유 표 (지역 × 업종 × 날 행, industry 열)
-    출력: 리스트 [업종 이름] (정렬, 13개)
+    출력: 리스트 [업종 이름] (정렬)
     알고리즘
     1. modeling.excluded_industries가 모두 표에 있는지 확인함 (없으면 멈춤)
     2. 표의 업종에서 뺄 업종을 빼고 정렬함
@@ -136,7 +136,7 @@ def input_columns(cfg: dict, input_set: str = "base") -> dict:
 def load_table(cfg: dict, all_industries: bool = False) -> pd.DataFrame:
     """
     팀 공유 표를 읽고 모델이 쓰는 열(log 매출, 추세, log 강수, 칸, 추석 날 표시)을 더함
-    입력: cfg 설정(settings.md) / all_industries 업종 범위 (False = 분석 업종 13개, True = 팀 공유 표 17개 그대로, 팀원 R 결과 대조용)
+    입력: cfg 설정(settings.md) / all_industries 업종 범위 (False = 분석 업종(modeling.excluded_industries를 뺀 것), True = 팀 공유 표 17개 그대로)
     출력: 표 (지역 × 업종 × 날 행, 강남·춘천 2025년 184일 + 경기 2022~2025년 736일) — 원래 열 + log_amount(log(1+매출 원)),
       trend(일), year_number, rain_log(log(1+mm)), cell(지역_업종), chuseok_day_1~3(0/1)
     알고리즘
@@ -1802,16 +1802,69 @@ def set_weather(rows: pd.DataFrame, variable: str, value: float) -> pd.DataFrame
 # ==============================================================================================================
 # 11. 팀원이 R로 돌린 결과표 읽기 (업종별 모델. 대조용)
 # ==============================================================================================================
+TEAM_INDUSTRY_FILE = common.REPO / "code" / "team_tables" / "common_industries.csv"   # 공통 업종 정의 (팀 공유 표와 같은 파일)
+
+
+def team_industry_table() -> pd.DataFrame:
+    """
+    공통 업종 정의 표를 읽음 (공통 업종 이름, 팀원 R 결과의 업종 이름, R과 업종 범위가 같은지)
+    입력: 없음 (code/team_tables/common_industries.csv)
+    출력: 표 (공통 업종 17행) — order, common_name, ksic_group, r_name, r_same_scope(1 = R 결과와 범위가 같음)
+    알고리즘
+    1. CSV를 글자로 읽고 r_same_scope를 정수로 바꿈
+    """
+    table = pd.read_csv(TEAM_INDUSTRY_FILE, dtype=str)
+    table["r_same_scope"] = table["r_same_scope"].astype(int)
+    return table
+
+
+def team_excluded_card_industries() -> set[str]:
+    """
+    강남·춘천 카드 업종 가운데 공통 업종에 넣지 않는 업종을 냄 (팀 공유 표 정의)
+    입력: 없음 (code/team_tables/gn_industry_excluded.csv)
+    출력: 카드 업종 이름 집합
+    알고리즘
+    1. CSV의 industry 열을 모음
+    """
+    return set(pd.read_csv(TEAM_INDUSTRY_FILE.parent / "gn_industry_excluded.csv", dtype=str)["industry"])
+
+
+def team_same_scope_industries() -> list[str]:
+    """
+    팀원 R 결과와 업종 범위가 같은 공통 업종 이름 목록을 냄 (R과 숫자를 견줄 수 있는 업종)
+    입력: 없음 (code/team_tables/common_industries.csv)
+    출력: 공통 업종 이름 목록
+    알고리즘
+    1. r_same_scope = 1인 줄의 common_name을 모음
+    """
+    table = team_industry_table()
+    return table.loc[table["r_same_scope"].eq(1), "common_name"].tolist()
+
+
 def team_result(cfg: dict, *parts: str) -> pd.DataFrame:
     """
-    팀원 R 결과표 CSV 하나를 그대로 읽음
+    팀원 R 결과표 CSV 하나를 읽고 업종 이름을 지금의 공통 업종 이름으로 바꾸고, 범위가 같은 업종 줄만 남김
     입력: cfg 설정(settings.md) / parts modeling.team_results_dir 아래 경로 조각 (폴더, 파일 이름)
-    출력: 표 (CSV 그대로)
+    출력: 표 (CSV와 같은 열, 업종 열(industry 또는 업종)은 공통 업종 이름. 업종 열이 있으면 team_same_scope_industries 업종 줄만)
     알고리즘
     1. 저장소 / team_results_dir / parts 경로의 CSV를 utf-8-sig로 읽음
+    2. 업종 열이 있으면 R의 업종 이름(r_name)을 공통 업종 이름(common_name)으로 바꿈
+       (공통 업종 이름으로 된 결과는 그대로 둠, 둘 다 아닌 이름이 있으면 멈춤)
+    3. 업종 범위가 R과 다른 업종(r_same_scope = 0)의 줄은 뺌 (R 숫자와 견줄 수 없음)
     """
     path = common.REPO / common.get(cfg, "modeling.team_results_dir")
-    return pd.read_csv(path.joinpath(*parts), encoding="utf-8-sig")
+    table = pd.read_csv(path.joinpath(*parts), encoding="utf-8-sig")
+    industries = team_industry_table()
+    rename = dict(zip(industries["r_name"], industries["common_name"]))
+    rename.update(zip(industries["common_name"], industries["common_name"]))
+    same_scope = team_same_scope_industries()
+    for column in ("industry", "업종"):
+        if column in table.columns:
+            unknown = set(table[column]) - set(rename)
+            assert not unknown, f"{'/'.join(parts)}: 공통 업종 정의에 없는 R 업종 이름 {unknown}"
+            table[column] = table[column].map(rename)
+            table = table[table[column].isin(same_scope)].reset_index(drop=True)
+    return table
 
 
 def team_effects(cfg: dict) -> pd.DataFrame:

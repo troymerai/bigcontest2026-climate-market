@@ -1355,37 +1355,45 @@ MARKET_AGES = ["20대", "30대", "40대", "50대", "60대 이상"]
 def market_bundle_map(cfg: dict, rows: pd.DataFrame) -> pd.DataFrame:
     """
     카드 업종을 배분 묶음에 짝지음
-    입력: cfg 설정(market_area.allocation·split_bundles·no_store_card_industries) / rows 카드 행(analysis_rows, industry·industry_group 열)
-    출력: 표 (카드 업종마다 한 행) — industry, industry_group(KSIC 소분류), bundle(배분 묶음, 짝이 되는 점포가 없는 업종은 빈 값)
+    입력: cfg 설정(market_area.allocation·split_bundles·no_store_card_industries·bundle_scope) / rows 카드 행(analysis_rows, industry·industry_group 열)
+    출력: 표 (카드 업종마다 한 행) — industry, industry_group(KSIC 소분류), bundle(배분 묶음, 짝이 되는 점포가 없거나 공통 업종에 넣지 않은 업종은 빈 값)
     알고리즘
     1. 업종마다 KSIC 소분류를 하나 고름
     2. 나눈 묶음(split_bundles, 471 종합 소매업의 세 묶음)에 든 업종은 그 묶음으로, 나머지는 소분류로 둠
-    3. 점포가 없는 카드 업종은 빈 값으로 둠
+    3. 점포가 없는 카드 업종과, 팀 공유 표에서 공통 업종에 넣지 않은 카드 업종(bundle_scope = team_tables)은 빈 값으로 둠
     """
     assert get(cfg, "market_area.allocation") == "dong_then_market_piece"
+    assert get(cfg, "market_area.bundle_scope") == "team_tables"
     m = rows.groupby("industry")["industry_group"].first().reset_index()
     split = {i: b for b, v in get(cfg, "market_area.split_bundles").items() for i in v["industries"]}
     no_store = set(get(cfg, "market_area.no_store_card_industries"))
-    assert no_store <= set(m["industry"]) and set(split) <= set(m["industry"])
-    m["bundle"] = [("" if i in no_store else split.get(i, g)) for i, g in zip(m["industry"], m["industry_group"])]
+    outside_team = modeling.team_excluded_card_industries()
+    assert no_store <= set(m["industry"]) and set(split) <= set(m["industry"]) and outside_team <= set(m["industry"])
+    m["bundle"] = [("" if i in no_store or i in outside_team else split.get(i, g)) for i, g in zip(m["industry"], m["industry_group"])]
     return m
 
 
 def market_store_bundles(cfg: dict, stores: pd.DataFrame) -> pd.DataFrame:
     """
     점포를 배분 묶음에 짝지음
-    입력: cfg 설정(market_area.main_snapshot·split_bundles·exclude_store_codes, ksic.analysis_groups) / stores 상가정보 점포 표(전처리 stores06, 점포 × 시점 행)
-    출력: 표 (main_snapshot 점포마다 한 행) — 점포 열 + bundle(배분 묶음, 분석 소분류가 아니거나 제외 코드 점포는 빈 값)
+    입력: cfg 설정(market_area.main_snapshot·split_bundles·exclude_store_codes·bundle_scope, ksic.analysis_groups, allocation.gyeonggi_validation.store_ksic11)
+       / stores 상가정보 점포 표(전처리 stores06, 점포 × 시점 행)
+    출력: 표 (main_snapshot 점포마다 한 행) — 점포 열 + bundle(배분 묶음, 분석 소분류가 아니거나 제외 코드 점포, 공통 업종의 범위 밖 세세분류 점포는 빈 값)
     알고리즘
     1. main_snapshot 점포만 남김
     2. 분석 소분류이고 제외 코드가 아닌 점포만 묶음을 줌
-    3. 나눈 소분류(471)는 세세분류 코드(store_codes)로, 나머지는 KSIC 소분류로 묶음을 정함
+    3. 공통 업종 소분류 가운데 store_ksic11에 있는 것은 그 세세분류 점포만 묶음을 줌 (팀 공유 표·경기 배분 학습과 같은 범위, bundle_scope = team_tables)
+    4. 나눈 소분류(471)는 세세분류 코드(store_codes)로, 나머지는 KSIC 소분류로 묶음을 정함
     """
+    assert get(cfg, "market_area.bundle_scope") == "team_tables"
     s = stores[stores["snapshot"].eq(get(cfg, "market_area.main_snapshot"))].copy()
     sb = get(cfg, "market_area.split_bundles")
     code2b = {c: b for b, v in sb.items() for c in v["store_codes"]}
     split_groups = {b.split("-")[0] for b in sb}
-    ok = s["ksic_group"].isin(get(cfg, "ksic.analysis_groups")) & ~s["ksic11"].isin(get(cfg, "market_area.exclude_store_codes"))
+    team_groups = set(modeling.team_industry_table()["ksic_group"])
+    narrowed = {group: set(codes) for group, codes in get(cfg, "allocation.gyeonggi_validation")["store_ksic11"].items() if group in team_groups}
+    outside_scope = np.array([group in narrowed and code not in narrowed[group] for group, code in zip(s["ksic_group"], s["ksic11"])], dtype=bool)
+    ok = s["ksic_group"].isin(get(cfg, "ksic.analysis_groups")) & ~s["ksic11"].isin(get(cfg, "market_area.exclude_store_codes")) & ~outside_scope
     s["bundle"] = np.where(~ok, "", np.where(s["ksic_group"].isin(split_groups), s["ksic11"].map(code2b).fillna(""), s["ksic_group"]))
     return s
 
@@ -1398,7 +1406,7 @@ def market_store_bundles(cfg: dict, stores: pd.DataFrame) -> pd.DataFrame:
 ALLOCATION_DIR = "allocation"                     # dataset/results/allocation/ (code/allocation/의 스크립트가 만든다)
 LEARN_DIR = "경기_학습"
 _DONG_FLOW_CACHE = {}
-_FLOW_WEEKDAY_CACHE = {}
+_SK_FLOW_CACHE = {}
 
 
 def allocation_result(*parts: str):
@@ -1434,7 +1442,7 @@ def allocation_rules(cfg: dict) -> dict:
     """
     공통 업종(KSIC 소분류)마다 강남·춘천에 쓰는 배분 규칙을 읽음
     입력: cfg 설정(allocation.candidates)
-    출력: dict {소분류 코드: {industry, method(고른 후보 이름), parameters(설정 11개 목록), weights(세세분류 → 무게 dict, 무게를 쓰지 않으면 None),
+    출력: dict {소분류 코드: {industry, method(고른 후보 이름), spec(후보 dict: family, parameters …), weights(세세분류 → 무게 dict, 무게를 쓰지 않으면 None),
        mean_weight(경기 점포 수로 가중 평균한 무게, 무게를 쓰지 않으면 1)}}
     알고리즘
     1. code/allocation/learn_weights.py가 만든 고른_변환.csv를 읽음 (없으면 오류)
@@ -1453,37 +1461,37 @@ def allocation_rules(cfg: dict) -> dict:
         learned = weights[weights["g"].eq(row.g)]
         uses_weights = spec["weights"] == "learned"
         mean_weight = float(np.average(learned["weight"], weights=learned["stores_gyeonggi"])) if uses_weights else 1.0
-        rules[row.g] = {"industry": row.industry, "method": row.chosen, "parameters": list(spec["parameters"]),
+        rules[row.g] = {"industry": row.industry, "method": row.chosen, "spec": dict(spec),
                         "weights": dict(zip(learned["subtype"], learned["weight"])) if uses_weights else None, "mean_weight": mean_weight}
     return rules
 
 
-def flow_weekday_points(cfg: dict) -> pd.DataFrame:
+def _sk_flow_points(cfg: dict, file_prefix: str, value_columns: dict, key: str) -> pd.DataFrame:
     """
-    강남·춘천의 요일별 유동인구를 격자점마다 읽음 (SK텔레콤 요일별 파일, 원자료 01 압축 안에서 바로 읽음)
-    입력: cfg 설정(flow.dedup, allocation.gangnam_chuncheon.flow_table·flow_weekday_columns, region.flow_block_prefix)
-    출력: 표 (달 × 지역 × 격자점 × 요일 행) — month(YYYYMM), region, x, y(격자점 좌표 m), dow(0 = 월요일), pop(인구 수)
+    강남·춘천의 SK텔레콤 유동인구 파일 한 종류를 격자점마다 읽음 (원자료 01 압축 안에서 바로 읽음)
+    입력: cfg 설정(flow.dedup, region.flow_block_prefix) / file_prefix 파일 이름 앞부분 (예: "flow_wkdy_pop_") / value_columns 값 열 이름 → 번호 dict
+      / key 번호 열 이름 ("dow" 요일, "hour" 시각)
+    출력: 표 (달 × 지역 × 격자점 × 번호 행) — month(YYYYMM), region, x, y(격자점 좌표 m), key 번호, pop(인구 수)
     알고리즘
-    1. 원자료 경로마다 한 번만 계산하고 캐시에 둠
-    2. 압축 안의 요일별 파일을 달마다 읽고 완전히 같은 행을 뺌 (12월 파일은 모든 행이 두 번씩 있음, flow.dedup)
+    1. (원자료 경로, 파일 앞부분)마다 한 번만 계산하고 캐시에 둠
+    2. 압축 안의 그 파일을 달마다 읽고 완전히 같은 행을 뺌 (12월 파일은 모든 행이 두 번씩 있음, flow.dedup)
     3. 같은 달·소지역·좌표에 값이 다른 행이 없는지 확인함
     4. 소지역 코드 앞 5자리로 강남·춘천을 정하고 다른 지역은 뺌
-    5. 요일 열을 긴 표로 펴고 달 × 지역 × 격자점 × 요일마다 합함
+    5. 값 열을 긴 표로 펴고 달 × 지역 × 격자점 × 번호마다 합함
     """
     raw_path = paths()["raw"]["card"]
-    if str(raw_path) in _FLOW_WEEKDAY_CACHE:
-        return _FLOW_WEEKDAY_CACHE[str(raw_path)]
+    cache_key = (str(raw_path), file_prefix)
+    if cache_key in _SK_FLOW_CACHE:
+        return _SK_FLOW_CACHE[cache_key]
     from pathlib import Path as _Path
     from common import zip_files
     assert get(cfg, "flow.dedup") == "drop_exact_duplicate_rows"
-    rules = get(cfg, "allocation.gangnam_chuncheon")
-    weekday_columns = rules["flow_weekday_columns"]
-    file_prefix = rules["flow_table"] + "_"
     block_prefix_to_region = get(cfg, "region.flow_block_prefix")
     monthly_tables = []
     with zipfile.ZipFile(raw_path) as zip_file:
         files = zip_files(zip_file)
         flow_files = sorted(name for name in files if _Path(name).name.startswith(file_prefix) and name.endswith(".csv"))
+        assert flow_files, f"원자료 01에 {file_prefix} 파일이 없다"
         for name in flow_files:
             month_table = pd.read_csv(zip_file.open(files[name]), sep="|", dtype={"STD_YM": str, "BLOCK_CD": str})
             monthly_tables.append(month_table.drop_duplicates())          # 12월 파일은 모든 행이 두 번씩 들어 있다
@@ -1491,13 +1499,39 @@ def flow_weekday_points(cfg: dict) -> pd.DataFrame:
     assert not wide.duplicated(["STD_YM", "BLOCK_CD", "X_COORD", "Y_COORD"]).any(), "같은 달·소지역·좌표에 값이 다른 행이 둘 있다"
     wide["region"] = wide["BLOCK_CD"].str[:5].map(block_prefix_to_region)   # 소지역 코드 앞 5자리 → 강남·춘천
     wide = wide[wide["region"].notna()]
-    long = wide.melt(id_vars=["STD_YM", "region", "X_COORD", "Y_COORD"], value_vars=list(weekday_columns), var_name="column", value_name="pop")
-    long["dow"] = long["column"].map(weekday_columns)
+    long = wide.melt(id_vars=["STD_YM", "region", "X_COORD", "Y_COORD"], value_vars=list(value_columns), var_name="column", value_name="pop")
+    long[key] = long["column"].map(value_columns)
     long = long.rename(columns={"STD_YM": "month", "X_COORD": "x", "Y_COORD": "y"})
-    points = long.groupby(["month", "region", "x", "y", "dow"], as_index=False)["pop"].sum()
-    _FLOW_WEEKDAY_CACHE[str(raw_path)] = points
+    points = long.groupby(["month", "region", "x", "y", key], as_index=False)["pop"].sum()
+    _SK_FLOW_CACHE[cache_key] = points
     return points
 
+
+def flow_weekday_points(cfg: dict) -> pd.DataFrame:
+    """
+    강남·춘천의 요일별 유동인구를 격자점마다 읽음 (SK텔레콤 요일별 파일)
+    입력: cfg 설정(allocation.gangnam_chuncheon.flow_table·flow_weekday_columns)
+    출력: 표 (달 × 지역 × 격자점 × 요일 행) — month(YYYYMM), region, x, y(격자점 좌표 m), dow(0 = 월요일), pop(인구 수)
+    알고리즘
+    1. _sk_flow_points로 요일별 파일의 일곱 요일 열을 읽음
+    """
+    rules = get(cfg, "allocation.gangnam_chuncheon")
+    return _sk_flow_points(cfg, rules["flow_table"] + "_", rules["flow_weekday_columns"], "dow")
+
+
+def flow_hour_points(cfg: dict) -> pd.DataFrame:
+    """
+    강남·춘천의 시각별 유동인구를 격자점마다 읽음 (SK텔레콤 시간대 파일, 0~23시)
+    입력: cfg 설정(allocation.gangnam_chuncheon.flow_hour_table·flow_hour_column_prefix)
+    출력: 표 (달 × 지역 × 격자점 × 시각 행) — month(YYYYMM), region, x, y(격자점 좌표 m), hour(0~23), pop(그 시각 인구 수)
+    알고리즘
+    1. 시각 열 이름 = flow_hour_column_prefix + 두 자리 시각 (24개)
+    2. _sk_flow_points로 시간대 파일을 읽음
+    """
+    rules = get(cfg, "allocation.gangnam_chuncheon")
+    hours = range(_allocation_module().N_HOURS)
+    columns = {f"{rules['flow_hour_column_prefix']}{hour:02d}": hour for hour in hours}
+    return _sk_flow_points(cfg, rules["flow_hour_table"] + "_", columns, "hour")
 
 def _points_in_units(cfg: dict, points: pd.DataFrame, units: pd.DataFrame) -> pd.DataFrame:
     """
@@ -1520,56 +1554,63 @@ def _points_in_units(cfg: dict, points: pd.DataFrame, units: pd.DataFrame) -> pd
     return joined[["region", "x", "y", "market_id"]].drop_duplicates(["region", "x", "y"])       # 경계선 위의 점은 한 단위에만
 
 
-def unit_weekday_flow(cfg: dict, units: pd.DataFrame, flow_points: pd.DataFrame) -> pd.Series:
+def unit_flow_sum(cfg: dict, units: pd.DataFrame, flow_points: pd.DataFrame, key: str) -> pd.Series:
     """
-    단위(상권 또는 행정동) × 달 × 요일의 유동인구를 냄
-    입력: cfg 설정 / units 단위 표(market_id·region·geometry_wkt) / flow_points 요일별 유동인구 격자점(flow_weekday_points 결과)
-    출력: Series ((market_id, month, dow) 색인 → 인구 수 합)
+    단위(상권 또는 행정동) × 달 × 번호(요일·시각)의 유동인구를 냄
+    입력: cfg 설정 / units 단위 표(market_id·region·geometry_wkt) / flow_points 격자점 유동인구(flow_weekday_points·flow_hour_points 결과)
+      / key 번호 열 이름 ("dow" 또는 "hour")
+    출력: Series ((market_id, month, key) 색인 → 인구 수 합)
     알고리즘
     1. _points_in_units로 격자점을 단위에 짝지음
-    2. 단위 × 달 × 요일마다 pop을 합함
+    2. 단위 × 달 × 번호마다 pop을 합함
     """
     inside = flow_points.merge(_points_in_units(cfg, flow_points, units), on=["region", "x", "y"])
-    return inside.groupby(["market_id", "month", "dow"])["pop"].sum()
-
+    return inside.groupby(["market_id", "month", key])["pop"].sum()
 
 def dong_flow(cfg: dict, dong_units_table: pd.DataFrame) -> dict:
     """
     행정동마다 달마다의 유동인구 재료를 만듦 (지역 → 행정동 배분에 씀)
-    입력: cfg 설정(allocation.gangnam_chuncheon.young_ages·adult_ages) / dong_units_table 행정동 단위 표(dong_units 결과, 행정동마다 한 행)
+    입력: cfg 설정(allocation.gangnam_chuncheon.young_ages·adult_ages, allocation.sex_age_groups) / dong_units_table 행정동 단위 표(dong_units 결과, 행정동마다 한 행)
     출력: dict {지역: {"dongs": 행정동 id 목록, "area": 면적 배열 (행정동 수,) m², 달(YYYYMM): {"weekday": 배열 (7요일, 행정동 수),
-       "flow_mean": (행정동 수,) 일곱 요일 평균, "age_20_39"·"age_20_59": (행정동 수,) 인구 수}}}
+       "flow_mean": (행정동 수,) 일곱 요일 평균, "hourly": (행정동 수, 24) 시각마다 인구, "age_20_39"·"age_20_59": (행정동 수,) 인구 수,
+       "sex_age": (행정동 수, 8) 성·연령 8칸 인구 수}}}
     알고리즘
     1. 행정동 목록이 같으면 캐시를 씀
-    2. 요일별 유동인구(flow_weekday_points)를 행정동 × 달 × 요일로 모음
-    3. 성·연령 유동인구(전처리 flow_age)를 50m 격자점이 든 행정동으로 모아 20~39세·20~59세 합을 냄
-    4. 지역 × 달마다 요일 행렬, 월평균(일곱 요일 평균), 연령 인구를 행정동 순서로 채움 (시각별 유동인구는 쓰는 후보가 없어 만들지 않음)
+    2. 요일별 유동인구(flow_weekday_points)와 시각별 유동인구(flow_hour_points)를 50m 격자점이 든 행정동 × 달 × 요일·시각으로 모음
+    3. 성·연령 유동인구(전처리 flow_age)를 행정동으로 모아 20~39세·20~59세 합과 성·연령 8칸(sex_age_groups의 [성별, 연령대])을 냄
+    4. 지역 × 달마다 요일 행렬, 월평균(일곱 요일 평균), 시각 행렬, 연령 인구를 행정동 순서로 채움 (없는 칸은 0)
     """
     key = tuple(sorted(dong_units_table["market_id"]))
     if key in _DONG_FLOW_CACHE:
         return _DONG_FLOW_CACHE[key]
     rules = get(cfg, "allocation.gangnam_chuncheon")
+    sex_age_groups = get(cfg, "allocation.sex_age_groups")
+    n_hours = _allocation_module().N_HOURS
     weekday = flow_weekday_points(cfg)
-    weekday_by_unit = unit_weekday_flow(cfg, dong_units_table, weekday)
+    weekday_by_unit = unit_flow_sum(cfg, dong_units_table, weekday, "dow")
+    hour_by_unit = unit_flow_sum(cfg, dong_units_table, flow_hour_points(cfg), "hour")
     age = processed("flow_age")
     age = age[age["region"].isin(dong_units_table["region"].unique())]
-    age_points = age.groupby(["month", "region", "x", "y", "age"], observed=True, as_index=False)["pop"].sum()
+    age_points = age.groupby(["month", "region", "x", "y", "sex", "age"], observed=True, as_index=False)["pop"].sum()
     age_inside = age_points.merge(_points_in_units(cfg, age_points, dong_units_table), on=["region", "x", "y"])
     young = age_inside[age_inside["age"].isin(rules["young_ages"])].groupby(["market_id", "month"], observed=True)["pop"].sum()
     adult = age_inside[age_inside["age"].isin(rules["adult_ages"])].groupby(["market_id", "month"], observed=True)["pop"].sum()
+    by_sex_age = age_inside.groupby(["market_id", "month", "sex", "age"], observed=True)["pop"].sum()
     out = {}
     for region, units in dong_units_table.groupby("region", sort=False):
         dongs = list(units["market_id"])
         by_region = {"dongs": dongs, "area": units["area_m2"].to_numpy(float)}
         for month in sorted(weekday["month"].unique()):
             matrix = np.array([[weekday_by_unit.get((dong, month, day), 0.0) for dong in dongs] for day in range(7)])
-            by_region[month] = {"weekday": matrix, "flow_mean": matrix.mean(axis=0),
+            hourly = np.array([[hour_by_unit.get((dong, month, hour), 0.0) for hour in range(n_hours)] for dong in dongs])
+            sex_age = np.array([[by_sex_age.get((dong, month, *group["gangnam_chuncheon"]), 0.0) for group in sex_age_groups.values()]
+                                for dong in dongs])
+            by_region[month] = {"weekday": matrix, "flow_mean": matrix.mean(axis=0), "hourly": hourly,
                                 "age_20_39": np.array([young.get((dong, month), 0.0) for dong in dongs]),
-                                "age_20_59": np.array([adult.get((dong, month), 0.0) for dong in dongs])}
+                                "age_20_59": np.array([adult.get((dong, month), 0.0) for dong in dongs]), "sex_age": sex_age}
         out[region] = by_region
     _DONG_FLOW_CACHE[key] = out
     return out
-
 
 def _bundle_coefficients(rule: dict | None, subtypes: list[str]) -> np.ndarray:
     """
@@ -1596,7 +1637,7 @@ def dong_bundle_shares(cfg: dict, rows: pd.DataFrame, bmap: pd.DataFrame, stores
     1. 배분 규칙, 달력, 행정동 유동인구 재료를 준비하고 지역 × 묶음 × 날 매출(원)을 모음
     2. 지역 × 묶음마다 행정동 × 세세분류 점포 수와 세세분류 무게를 만듦 (매출이 없는 묶음은 건너뜀)
     3. 공통 업종이 아니면 무게 준 점포 수 비중을 모든 날에 같게 둠 (reference_method)
-    4. 공통 업종이면 달마다 dong_rule.block_static·weekday_ratio로 재료를 만들고 daily_shares로 날마다의 몫을 냄 (시각별 유동인구를 쓰는 후보면 오류)
+    4. 공통 업종이면 달마다 dong_rule.block_static·weekday_ratio로 재료를 만들고 고른 후보의 계열로 daily_shares가 날마다의 몫을 냄
     5. 날마다의 몫을 그 묶음의 날마다 지역 매출로 가중 평균하고(매출 합이 0이면 단순 평균) 합이 1인지 확인함
     """
     rule_module = _allocation_module()
@@ -1625,18 +1666,17 @@ def dong_bundle_shares(cfg: dict, rows: pd.DataFrame, bmap: pd.DataFrame, stores
                 share_by_day = np.tile(rule_module.normalize(counts @ coefficients), (len(cal), 1))
                 method = get(cfg, "allocation.reference_method")
             else:
-                assert not rule_module.parameter_uses_hourly(rule["parameters"]), "시각별 유동인구를 쓰는 후보는 강남·춘천에 만들지 않았다"
                 blocks, order = [], []
                 for month, in_month in cal.groupby(months, sort=True):
                     material = units[month]
-                    hourly = np.tile(material["flow_mean"][:, None], (1, rule_module.N_HOURS))   # 쓰지 않는 자리 (위 확인)
-                    static = rule_module.block_static(region, month, counts, coefficients, material["flow_mean"], hourly, units["area"],
-                                                      material["age_20_39"], material["age_20_59"], dongs)
-                    ratio = rule_module.weekday_ratio(material["weekday"], material["flow_mean"], in_month["date"].dt.dayofweek.to_numpy())
-                    blocks.append((static, ratio))
+                    static = rule_module.block_static(region, month, counts, coefficients, material["flow_mean"], material["hourly"], units["area"],
+                                                      material["age_20_39"], material["age_20_59"], material["sex_age"], dongs)
+                    day_of_week = in_month["date"].dt.dayofweek.to_numpy()
+                    ratio = rule_module.weekday_ratio(material["weekday"], material["flow_mean"], day_of_week)
+                    blocks.append((static, ratio, day_of_week))
                     order.append(in_month["day_idx"].to_numpy())
                 share_by_day = np.zeros((len(cal), len(dongs)))
-                for day_index, shares in zip(order, rule_module.daily_shares(blocks, rule["parameters"])):
+                for day_index, shares in zip(order, rule_module.daily_shares(blocks, rule["spec"])):
                     share_by_day[day_index] = shares
                 method = rule["method"]
             sales = daily.loc[(region, bundle)].reindex(cal["day_idx"]).fillna(0).to_numpy(float)
@@ -2094,7 +2134,7 @@ def market_amounts(cfg: dict, comp: pd.DataFrame, R: pd.DataFrame, band: tuple[f
 # ==============================================================================================================
 # 13-2. 팀 모형(업종별 HGAM)으로 내는 효과
 #   팀 모형 = 04 노트북의 업종별 HGAM (modeling.fit_effect_models. 10개 지역으로 맞추고, 04 노트북이 계수와 부트스트랩 추출값을 저장한다).
-#   칸 = 지역 × 분석 업종(공통 업종 13개, 공통 업종 하나 = KSIC 소분류 하나). 효과는 강남·춘천 2025년 184일에서 읽는다. 연령대는 없다.
+#   칸 = 지역 × 분석 업종(공통 업종 하나 = KSIC 소분류 하나). 효과는 강남·춘천 2025년 184일에서 읽는다. 연령대는 없다.
 #   계수를 꺼내 쓰지 않고, 날씨 값만 바꿔 두 번 예측한 차이를 쓴다. 이상기상일들의 log 차이를 평균한 뒤 %로 바꾼다.
 #     폭염일 = 예측(실제 기온) − 예측(기준 기온), 강수일 = 예측(실제 강수량) − 예측(0mm), 강한 비 = 강수일 효과에 더해지는 몫
 #   95% 구간: 부트스트랩 추출값마다 같은 계산을 하고 2.5~97.5% 분위를 쓴다 (team_term_effect_draws)
@@ -2330,12 +2370,12 @@ def team_bundle_age_effects(cfg: dict, rows: pd.DataFrame, bmap: pd.DataFrame, t
     return pd.DataFrame(out)
 
 
-def team_filter_effects(cfg: dict, rows: pd.DataFrame, bmap: pd.DataFrame, term_effects: pd.DataFrame, scen: dict, other: str,
+def team_filter_effects(cfg: dict, rows: pd.DataFrame, bmap: pd.DataFrame, term_effects: pd.DataFrame, scen: dict,
                         term_draws: pd.DataFrame | None = None) -> pd.DataFrame:
     """
     업종 묶음·연령대별 지역 효과(%)를 지역 × 웹 업종 묶음 × 연령대 × 시나리오로 냄 (08 노트북 10절)
     입력: cfg 설정(market_area.amount_range.effect_ci) / rows 카드 행 / bmap 카드 업종 → 묶음 / term_effects 항 효과(지역 × 업종 × 항, log 단위) /
-       scen 시나리오 {이름: [항]} / other 상권 추정 제외 업종 묶음 이름(본문에서는 쓰지 않음) / term_draws 항 효과 추출값(있으면 95% 구간을 냄)
+       scen 시나리오 {이름: [항]} / term_draws 항 효과 추출값(있으면 95% 구간을 냄)
     출력: 표 (지역 × 묶음("전체" 포함) × 연령대("전체" 포함) × 시나리오 행) — region, group, age, event, effect(%), lo·hi(95% 구간 %, 추출값이 없으면 빈 값),
        coverage(효과가 있는 묶음 매출 비중)
     알고리즘
@@ -2654,7 +2694,7 @@ def web_model_groups(cfg: dict, bmap: pd.DataFrame, fitted: dict) -> list[str]:
     """
     웹 업종 묶음 목록을 정함 (web.groups = model_industries)
     입력: cfg 설정(web.groups) / bmap 카드 업종 → 묶음(bundles.csv) / fitted 팀 모형(team_effect_model, train의 ksic_group = 분석 업종의 KSIC 소분류)
-    출력: 묶음 목록 (이름 순) — KSIC 소분류가 분석 업종 13개에 드는 묶음 15개 (종합 소매업 471은 세 묶음)
+    출력: 묶음 목록 (이름 순) — KSIC 소분류가 분석 업종에 드는 묶음 (종합 소매업 471은 세 묶음)
     알고리즘
     1. 팀 모형 학습 행의 KSIC 소분류를 모음
     2. 빈 값이 아닌 묶음 가운데 묶음의 소분류(묶음 이름의 "-" 앞)가 그 안에 드는 것만 남김
@@ -2668,16 +2708,19 @@ def web_model_groups(cfg: dict, bmap: pd.DataFrame, fitted: dict) -> list[str]:
 def web_group_names(cfg: dict, groups: list[str]) -> dict:
     """
     웹 업종 묶음의 화면 이름을 만듦
-    입력: cfg 설정(ksic.groups) / groups 웹 업종 묶음 목록(web_model_groups)
-    출력: dict {묶음: 이름} — 소분류 묶음 "코드 이름", 나눈 471 묶음 "471 종합 소매업: 편의점" 식
+    입력: cfg 설정(ksic.groups, market_area.split_bundles의 name) / groups 웹 업종 묶음 목록(web_model_groups)
+    출력: dict {묶음: 이름} — 소분류 묶음 "코드 공통 업종 이름"(code/team_tables/common_industries.csv), 나눈 471 묶음 "471 종합 소매업: 체인화 편의점" 식
     알고리즘
-    1. 묶음마다 소분류 코드의 KSIC 이름을 붙이고, 나눈 묶음은 뒤 이름을 덧붙임
+    1. 나눈 묶음은 소분류 코드의 KSIC 이름 뒤에 split_bundles의 name을 붙임
+    2. 나머지 묶음은 소분류 코드 뒤에 공통 업종 이름(실제 범위를 적은 KSIC 이름)을 붙임
     """
-    names = get(cfg, "ksic.groups")
+    ksic_names = get(cfg, "ksic.groups")
+    team_names = modeling.team_industry_table().set_index("ksic_group")["common_name"]
+    split = get(cfg, "market_area.split_bundles")
     out = {}
     for b in groups:
         code = b.split("-")[0]
-        out[b] = f"{code} {names[code]}" + (f": {b.split('-', 1)[1]}" if "-" in b else "")
+        out[b] = f"{code} {ksic_names[code]}: {split[b]['name']}" if b in split else f"{code} {team_names[code]}"
     return out
 
 
