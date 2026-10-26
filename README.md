@@ -15,8 +15,12 @@
 
 ```
 ├── README.md
+├── run_clear.ps1 / run_clear.sh  처음부터 끝까지 한 줄로 (Windows / 맥). 분석 환경을 이 폴더 안에 만든 뒤 run_clear.py를 돌림
+├── run_clear.py               한글 파일 이름 맞추기 → 이전 결과 지우기 → run_all.py 전체 실행
+├── make_bundle.py             원자료를 넣은 이 폴더를 배포용 zip 하나로 (한글 이름이 Windows·맥에서 안 깨지게)
 ├── run_all.py                 원자료 확인 → 전처리 → 팀 공유 표 → 행정동·상권 배분 규칙 → 노트북 01~10 (한 번에 실행)
 ├── environment.yml            분석 환경 (conda, 버전 고정)
+├── environment_lock/          분석 환경 잠금 파일 (win-64.txt: 결과를 만든 Windows 환경 그대로, osx-arm64.txt: Apple Silicon 맥)
 ├── settings.md                모든 정의값 (메인 설정 1개 + 민감도 목록 1개)
 ├── code/
 │   ├── common.py              설정 읽기와 검사, 파일 읽기·저장
@@ -42,7 +46,23 @@
 
 ## 시작하기
 
-### 1. 환경
+### 한 줄로 처음부터 끝까지 (Anaconda 설치 없이)
+
+원자료가 `dataset/raw/`에 든 이 폴더에서 아래 한 줄을 실행합니다.
+
+```
+Windows (PowerShell):        powershell -ExecutionPolicy Bypass -File .\run_clear.ps1
+맥 (터미널, Apple Silicon):  bash run_clear.sh
+```
+
+- 처음 한 번 micromamba(설치 없이 쓰는 파일 하나짜리 conda)를 받아, `environment_lock/`의 잠금 파일대로 분석 환경을 이 폴더 안 `runtime_env/`에 만듭니다. 관리자 권한이 필요 없고 이 폴더 밖에는 아무것도 깔지 않습니다. 다음부터는 만든 환경을 그대로 씁니다.
+- 그다음 `run_clear.py`가 한글 파일 이름을 맞추고, 이전 결과(`dataset/processed`, `dataset/results`)를 지운 뒤 `run_all.py`로 원자료 확인 → 전처리 → 팀 공유 표 → 행정동·상권 배분 규칙 → 노트북 01\~10을 돌립니다. 노트북에서 오류가 나도 끝까지 돌고, 마지막에 오류가 난 노트북을 모아 보여 줍니다.
+- 필요한 것: 처음 실행 때 인터넷(micromamba와 Anaconda 공식 저장소의 패키지를 받음), 디스크 약 25GB 여유. Windows 10·11 64비트, macOS 12.1 이상 Apple Silicon 맥(인텔 맥은 이 버전의 패키지가 없어 안 됩니다).
+- `-ExecutionPolicy Bypass`: Windows는 내려받은 스크립트를 기본으로 막아, 이 한 번만 허용합니다.
+- 원자료를 넣은 폴더를 다시 압축해 옮길 때는 운영체제의 압축 대신 `python make_bundle.py <만들 zip 경로>`를 씁니다. 운영체제 압축은 한글 파일 이름이 다른 운영체제에서 깨질 수 있습니다.
+- 패키지는 Anaconda 공식 저장소(defaults)에서 받습니다. 결과를 만든 환경과 같은 빌드라야 상권 경계(GEOS) 같은 계산이 같게 나옵니다. 맥은 GEOS(3.9.1)와 계산 라이브러리가 Windows와 달라, 노트북 끝의 재현 점검에서 숫자가 아주 조금 달라 걸릴 수 있습니다.
+
+### 1. 환경 (conda를 쓸 때)
 
 ```
 conda env create -f environment.yml
@@ -55,16 +75,18 @@ conda activate 26bigcontest
 - 넣은 파일이 결과를 만든 파일과 같은지는 `run_all.py`가 `dataset/raw/MANIFEST.csv`의 sha256으로 확인합니다.
 - 노트북은 출력(표와 그림)이 든 채로 들어 있어, 돌리지 않고도 결과를 볼 수 있습니다.
 
-### 3. 실행
+### 3. 실행 (분석 환경 안에서)
 
 ```
 python run_all.py                  # 전부: 원자료 확인 → 전처리 → 팀 공유 표 → 행정동·상권 배분 규칙 → 노트북 01~10
 python run_all.py --from 05        # 05 노트북부터
 python run_all.py --only 07 08 09  # 이 노트북들만
 python run_all.py --only 10        # 예상 피해 규모와 우선 지원 대상만 (08·09 결과가 있어야 함)
+python run_all.py --keep-going     # 노트북에서 오류가 나도 다음 노트북으로 계속
+python run_clear.py                # 이전 결과를 지우고 전부 (run_clear.ps1·run_clear.sh가 부르는 것)
 ```
 
-- 셀 하나라도 오류가 나면 멈춥니다. 노트북 끝의 "재현 점검" 셀은 이 자료로 나와야 하는 값을 확인하므로, 여기서 멈추면 원자료나 환경이 다르다는 뜻입니다.
+- 셀 하나라도 오류가 나면 멈춥니다(`--keep-going`이면 계속). 노트북 끝의 "재현 점검" 셀은 이 자료로 나와야 하는 값을 확인하므로, 여기서 멈추면 원자료나 환경이 다르다는 뜻입니다.
 - 걸린 시간은 `dataset/results/run_log.csv`에 남습니다.
 - 팀 공유 표("지역 × 공통 업종 × 날", `code/team_tables/make_team_tables.py`)는 04·05·06 노트북과, 팀 모형의 효과를 읽는 08~10 노트북이 읽습니다. 전체 실행에서는 전처리 뒤에 다시 만들고, 일부만 돌릴 때는 표가 없을 때만 만듭니다.
 - 행정동·상권 배분 규칙(`code/allocation/`)은 08·09 노트북이 읽습니다.

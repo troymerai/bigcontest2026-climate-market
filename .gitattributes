@@ -1,3 +1,7 @@
 # 노트북 출력을 지우는 필터(tools/strip_outputs.py)는 꺼 두었다: 노트북을 출력(표와 그림)이 든 채로 제출한다.
 # 다시 켜려면 아래 줄의 주석을 풀고, PC마다 처음 한 번 tools/strip_outputs.py 머리말의 git 설정을 한다
 # *.ipynb filter=strip-outputs
+
+# 실행 파일 줄바꿈: 맥의 bash는 CRLF를 못 읽고, Windows PowerShell은 CRLF가 기본이다
+*.sh text eol=lf
+*.ps1 text eol=crlf

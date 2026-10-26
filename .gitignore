@@ -25,3 +25,8 @@ pdf/
 __pycache__/
 *.pyc
 .ipynb_checkpoints/
+
+# run_clear.ps1·run_clear.sh가 만드는 분석 환경과 micromamba (이 폴더 안에 받음)
+runtime_env/
+tools/micromamba/
+tools/mamba_root/
