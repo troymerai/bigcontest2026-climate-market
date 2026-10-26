@@ -3,7 +3,7 @@
 2025년 7\~12월 서울 강남구와 강원 춘천시의 카드 매출이 폭염, 비 같은 이상기상 날에 어떻게 달라지는 지 보고, 날씨에 취약한 상권을 찾는 프로젝트입니다.
 
 
-> 웹페이지: https://climatecommercialresearchinstitute.vercel.app
+> 웹페이지: https://climatecommercialresearchinstitute.vercel.app <br>
 > 데이터셋: https://drive.google.com/file/d/1N_LXSvcclgdKPVI84178Q011p4Kloaty/view?usp=drive_link
 
 - 분석은 **EDA → 모형 → 활용** 세 단계입니다. EDA(노트북 01\~03)에서는 어떤 기상현상이 업종별로 매출을 몇 %바꾸는지 봅니다.
