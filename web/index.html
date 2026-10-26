@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>이상기상과 상권 매출</title>
+<title>상권 기상영향 대시보드</title>
 <!-- 글꼴은 vendor/에 있어 인터넷 없이 열린다 (vendor/SOURCES.txt). 지도는 행정동·상권 경계를 SVG로 직접 그린다 -->
 <link href="vendor/fonts/noto-sans-kr.css" rel="stylesheet">
 <link href="style.css" rel="stylesheet">
@@ -11,7 +11,7 @@
 </head>
 <body>
 <header>
-  <div class="title"><h1>이상기상과 상권 매출 <small>강남구 · 춘천시 · 2025년 7~12월 · 신한카드 결제 기준</small></h1><span id="modelId" class="model-id"></span></div>
+  <div class="title"><h1>상권 기상영향 대시보드</h1></div>
   <div class="seg-group" id="regionSwitch" aria-label="지역"></div>
 </header>
 <nav id="tabBar" class="tabbar" role="tablist" aria-label="보기 탭">
@@ -42,7 +42,7 @@
     <div class="content">
       <section class="comparison">
         <div class="delta"><div><small>그날 실제 대비 하루 매출 변화</small><strong id="delta" aria-live="polite">—</strong></div><div class="legend" id="legend"></div></div>
-        <div class="zoombar" aria-label="지도 확대"><span class="quiet">지도 위 휠로 확대·축소 · 끌어서 이동 · 두 지도가 같이 움직임</span>
+        <div class="zoombar" aria-label="지도 확대">
           <button id="zoomOut" aria-label="축소">−</button><output id="zoomLevel"></output><button id="zoomIn" aria-label="확대">+</button><button id="zoomReset">전체 보기</button></div>
         <div class="maps">
           <article class="mapcard"><div class="maphead"><div><small>01 · 그날 실제</small><h2 id="leftName"></h2><strong id="leftTotal">—</strong></div><div id="baseWeather" class="wx"></div></div>
@@ -69,10 +69,8 @@
           <div class="scennote" id="scenNote"></div>
         </div>
         <div id="burdenBody"></div>
-        <div id="burdenNotes" class="detailnote"></div>
       </section>
       <section id="detail" class="detail" aria-label="행정동 업종 상세"></section>
-      <footer id="foot"></footer>
     </div>
   </div>
 </main>

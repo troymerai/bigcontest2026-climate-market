@@ -1,5 +1,5 @@
 "use strict";
-// 이상기상과 상권 매출 웹페이지: 탭 두 개.
+// 상권 기상영향 대시보드 웹페이지: 탭 두 개.
 //   날짜로 보기: 2025-07-01~12-31 가운데 한 날을 골라, 그날 실제 매출(왼쪽)과 날씨를 바꾼 매출(오른쪽)을 견준다.
 //   월 임대료 부담률: 한국부동산원 임대료와 연결한 상권마다 점포 한 곳의 한 달 임대료 ÷ 한 달 매출이 그 달 이상기상(또는 가정한 비·더위)으로 얼마나 바뀌는지 본다.
 // 데이터는 09 노트북(웹페이지 데이터 만들기)이 만든 data/data.js(window.WEB_DATA)뿐이다. 지도는 행정동·상권 경계를 SVG로 그린다(배경지도 없음).
@@ -588,8 +588,8 @@ function sortButtonsHtml(table, options, chosenKey) {   // "정렬 [단추…] �
 }
 
 function renderDetail(view) {
-  // view: empty(빈 화면 글, 있으면 그것만), title, subtitle, badge, scope({current, marketEnabled}), rows, ratio, industry, ratioNotes{store, sales},
-  //   pieces(상권 조각 목록), selectedMarket, marketInfo, note, sort(정렬 단추 key), on{scope, ratio, industry, market, sort}
+  // view: empty(빈 화면 글, 있으면 그것만), title, subtitle, scope({current, marketEnabled}), rows, ratio, industry, ratioNotes{store, sales},
+  //   marketInfo(고른 상권 줄, 없으면 빈 글), note(표 아래 글, 없으면 빈 글), sort(정렬 단추 key), on{scope, ratio, industry, sort}
   const el = $("detail");
   if (view.empty) { el.innerHTML = `<div class="empty">${view.empty}</div>`; return; }
   const key = view.ratio === "store" ? "storeRatio" : "salesRatio";
@@ -611,22 +611,18 @@ function renderDetail(view) {
       <td class="${tone(r.change)}">${r.change == null ? "–" : `${money(r.change, true)} (${percent(r.rate, 2)})`}</td></tr>`).join("");
   const scope = `<div class="detail-scope"><button data-scope="dong" class="${view.scope.current === "dong" ? "on" : ""}">행정동 전체</button>
       <button data-scope="market" class="${view.scope.current === "market" ? "on" : ""}" ${view.scope.marketEnabled ? "" : "disabled"}>선택 상권 전체</button></div>`;
-  const pieces = `<div class="market-tip">표의 색은 구성 막대와 지도 상권의 대표 업종 색입니다. 업종을 누르면 그 업종이 대표인 상권이 강조됩니다.</div>
-      <div class="marketinfo">${view.marketInfo}</div><div class="market-list-caption">색 = 원래 상권 전체의 점포 수 기준 대표 업종</div>
-      <div class="marketlist">${view.pieces.map((p) => { const industry = dominantIndustry(p.market_id);
-        return `<button data-market="${p.market_id}" class="${view.selectedMarket === p.market_id ? "on" : ""}">${swatch(industryColor(industry))}${p.label} · ${shortName(industry)}</button>`; }).join("")}</div>`;
-  el.innerHTML = `<div class="detailhead"><div><h2>${view.title}</h2><p>${view.subtitle}</p></div><span class="quiet">${view.badge}</span></div>${scope}
+  const marketInfo = view.marketInfo ? `<div class="marketinfo">${view.marketInfo}</div>` : "";
+  el.innerHTML = `<div class="detailhead"><div><h2>${view.title}</h2><p>${view.subtitle}</p></div></div>${scope}
     <div class="composition"><div class="bars">${bars}</div></div>
     <div class="detailtools"><div class="ratios"><button data-ratio="store" class="${view.ratio === "store" ? "on" : ""}">점포 비중</button>
       <button data-ratio="sales" class="${view.ratio === "sales" ? "on" : ""}">매출 비중</button></div><span class="quiet">${view.ratioNotes[view.ratio]}</span></div>
     ${sortButtonsHtml("detail", sortOptions, view.sort)}
-    <div class="scroll"><table><thead><tr><th>업종 · 색</th><th>${ratioName}</th><th>그날 매출</th><th>바꾼 날씨 매출</th><th>증감액 (증감률)</th></tr></thead>
-      <tbody>${rowHtml}</tbody></table></div>${pieces}<div class="detailnote">${view.note}</div>`;
+    <div class="scroll"><table><thead><tr><th>업종</th><th>${ratioName}</th><th>그날 매출</th><th>바꾼 날씨 매출</th><th>증감액 (증감률)</th></tr></thead>
+      <tbody>${rowHtml}</tbody></table></div>${marketInfo}${view.note ? `<div class="detailnote">${view.note}</div>` : ""}`;
   el.querySelectorAll("[data-scope]").forEach((b) => (b.onclick = () => view.on.scope(b.dataset.scope)));
   el.querySelectorAll("[data-ratio]").forEach((b) => (b.onclick = () => view.on.ratio(b.dataset.ratio)));
   el.querySelectorAll("[data-sort-table]").forEach((b) => (b.onclick = () => view.on.sort(b.dataset.sort)));
   el.querySelectorAll("[data-industry]").forEach((b) => (b.onclick = () => view.on.industry(b.dataset.industry)));
-  el.querySelectorAll("[data-market]").forEach((b) => (b.onclick = () => view.on.market(b.dataset.market)));
 }
 
 // ------------------------------------------------------------------ 조작부: 날짜 막대와 재생, 기온·일강수량 슬라이더
@@ -766,6 +762,8 @@ function update() {
   const scale = Math.max(MAP_SETTINGS.change_color_min_pct, ...Object.values(rows).map((r) => Math.abs(r.rate ?? 0)));
   $("keyBase").hidden = !!state.dong;
   $("keyScenario").hidden = !!state.dong;
+  $("scopeBase").hidden = !!state.dong;
+  $("scopeScenario").hidden = !!state.dong;
   document.querySelector("main").classList.toggle("view-detail", !!state.dong);
   const zoomKey = region + "|" + (state.dong || "");
   if (zoom.key !== zoomKey) Object.assign(zoom, { k: 1, x: 0, y: 0, key: zoomKey });
@@ -775,9 +773,7 @@ function update() {
       onPickMarket: (id) => { Object.assign(state, { piece: id, scope: "market", industry: null }); update(); setHash(); } };
     drawDetail("mapBase", { ...common, tint: mixColor(BASE_COLOR, 0.12) });
     drawDetail("mapScenario", { ...common, tint: changeFill(r.rate, scale, 0.3) });
-    $("legend").textContent = "상권 색 = 대표 업종(표) · 회색 = 인접 · 주황 점 = 점포 · 보라 = 역 · 북쪽 고정";
-    $("scopeBase").textContent = "같은 축·같은 범위 고정 · 선택 동 밖은 회색";
-    $("scopeScenario").textContent = "상권 전체 경계 유지 · 업종 표 색과 같음";
+    $("legend").textContent = "";
   } else {
     const pick = (id) => { Object.assign(state, { dong: id, piece: null, scope: "dong", industry: null }); update(); setHash(); };
     const pickMarket = (id, dong) => {   // 상권을 누르면 그 행정동을 열고, 그 행정동 안에 그 상권 조각이 있으면 상권까지 고름
@@ -798,10 +794,6 @@ function update() {
   }
   drawOverlays();
   renderDetailCard(ratios, rows);
-  $("foot").innerHTML = `${MODEL_KR}의 날씨 곡선으로 계산한 조건부 시나리오이며 인과적인 피해액이 아닙니다. 그날 실제 매출 = 지역 업종 묶음의 그날 실제 매출(신한카드 결제) × 행정동·상권 몫(추정 배분),
-    날씨를 바꾸면 = 그날 실제 매출 × exp(곡선(바꾼 날씨) − 곡선(그날 실제 날씨)). 팀 모형의 분석 업종 ${N_INDUSTRIES}개만 보여 주고 더합니다(종합 소매업은 체인화 편의점·슈퍼마켓 등·그 외 기타로 나눠 ${GROUP_IDS.length}줄).
-    곡선은 2025년 관측 범위(${D.regions.map((r) => `${r} 일최고기온 ${temperature(CURVES.obs_min[r])}~${temperature(CURVES.obs_max[r])}, 일강수량 ${rainText(CURVES.rain_obs_max[r])}까지`).join(" / ")}) 밖에서 끝값에 멈춥니다.
-    ${D.meta.amount_unit_note}. 계산 방법은 09 노트북에 있습니다.`;
   renderBurdenPanel();
 }
 function renderDetailCard(ratios, rows) {
@@ -821,21 +813,18 @@ function renderDetailCard(ratios, rows) {
     title: `${marketMode ? featureById[unitId].properties.label + " 전체" : unitName(unitId)} · 업종별 비율과 추정 매출`,
     subtitle: `분석 업종 점포 ${formatNumber(sum(Object.values(counts)), 0)}개 · ` + (marketMode ? "행정동 밖까지 이어지는 원래 상권 전체 기준" : `밀집 중심 상권 ${pieces.length}개와 겹침`) +
       ` · 그날 ${money(v.base)} → ${money(v.base + v.change)} (${percent(v.rate, 2)})`,
-    badge: marketMode ? "원래 상권 전체" : "행정동 전체",
     scope: { current: marketMode ? "market" : "dong", marketEnabled: !!state.piece },
     rows: detailRows(counts, industryValues(unitId, ratios)), ratio: state.ratio, industry: state.industry,
     ratioNotes: { store: marketMode ? "원래 상권 전체 분석 업종 점포 수 기준" : "행정동 전체 분석 업종 점포 수 기준", sales: "그날 추정 매출 기준" },
-    pieces, selectedMarket: state.piece, sort: state.sorts.detail,
+    sort: state.sorts.detail,
     marketInfo: selectedPiece ? `선택: ${selectedPiece.label} · 이 행정동 안 부분 ${money(piece.base)} → ${money(piece.base + piece.change)}` +
-      ` (상권 전체 ${money(whole.base)}의 ${whole.base > 0 ? formatNumber((piece.base / whole.base) * 100, 1) : "–"}%)` : `${unitName(state.dong)} 안 밀집 중심 상권 ${pieces.length}개 · 회색은 인접 행정동·상권`,
-    note: marketMode ? "표는 행정동 경계 밖까지 포함한 원래 상권 전체의 점포·추정 매출입니다. 이 행정동 안 부분의 매출은 위 줄에 따로 적었습니다(행정동 몫 × 행정동 안 조각 몫)."
-      : "표는 선택한 행정동 전체의 점포·추정 매출입니다. 지도 상권을 누르면 그 원래 상권 전체의 업종을 따로 볼 수 있습니다. 상권 전체 대표 업종을 행정동 안 부분의 업종이라고 단정하지 않습니다.",
+      ` (상권 전체 ${money(whole.base)}의 ${whole.base > 0 ? formatNumber((piece.base / whole.base) * 100, 1) : "–"}%)` : "",
+    note: marketMode ? "표는 행정동 경계 밖까지 포함한 원래 상권 전체의 점포·추정 매출입니다. 이 행정동 안 부분의 매출은 위 줄에 따로 적었습니다(행정동 몫 × 행정동 안 조각 몫)." : "",
     on: {
       scope: (s) => { state.scope = s; update(); },
       ratio: (r) => { state.ratio = r; renderDetailCard(ratios, rows); },
       sort: (key) => { state.sorts.detail = key; renderDetailCard(ratios, rows); },
       industry: (id) => { state.industry = state.industry === id ? null : id; update(); },
-      market: (id) => { Object.assign(state, { piece: id, scope: "market", industry: null }); update(); setHash(); },
     },
   });
   addRentLine();
@@ -1068,8 +1057,6 @@ function marketRowHtml(row, presentKinds, scenarioMode) {   // 연결 상권 한
 function industryTableHtml(row, scenarioMode) {   // 고른 상권 × 고른 달의 업종 묶음별 매출 비중, 매출 변화, 기여, 부담률. 아래에 합계(= 상권 값)
   const title = `<h3 class="rentsub">${row.label} · ${row.month}월 업종별 효과${scenarioMode ? " (가정 시나리오)" : ""}</h3>`;
   if (!row.industryRows.length) return title + `<div class="burdensentence muted">그 달 매출이 없어 업종별 효과를 낼 수 없습니다.</div>`;
-  const note = `<div class="rentinfo">업종 매출 변화는 ${state.region} 전체 업종 값이라 연결 상권마다 같습니다(상권의 업종 매출이 매일 지역 업종 매출 × 고정된 몫이라서). ` +
-    `상권마다 다른 것은 업종 구성(매출 비중)과 부담률 수준입니다. 업종끼리 부담률을 견주는 것은 점포 크기 차이 때문에 뜻이 약하고, 점포 수가 적은 업종은 값이 쉽게 흔들립니다.</div>`;
   const body = sortedRows(row.industryRows, INDUSTRY_SORTS, state.sorts.industry).map((d) => {
     const delta = d.burden == null ? null : d.burdenAfter - d.burden;
     return `<tr data-group="${d.group}" data-w="${d.weight}" data-rb="${d.rate}" data-gcontrib="${d.contrib}">` +
@@ -1084,9 +1071,9 @@ function industryTableHtml(row, scenarioMode) {   // 고른 상권 × 고른 달
     `<td class="${tone(contribTotal)}">${percent(contribTotal * 100, 2)}</td><td>${burdenText(row.burden)}</td><td>${burdenText(row.burdenAfter)}</td>` +
     `<td class="${deltaTone(row.burdenAfter - row.burden)}">${pointText(row.burdenAfter - row.burden)}</td></tr>`;
   const head = scenarioMode
-    ? ["매출 비중 w_b (실제 그 달)", "r_s,b · 가정으로 바뀐 매출", "업종 기여 (w_b × r_s,b)", "c_b · 실제", "c_s,b · 가정"]
-    : ["매출 비중 w_b (이상기상이 없었다면)", "r_b · 그 달 매출 변화", "업종 기여 (w_b × r_b)", "c_b · 이상기상이 없었다면", "c_s,b · 실제"];
-  return title + note + `<div class="rentsort">${sortButtonsHtml("industry", INDUSTRY_SORTS, state.sorts.industry)}</div>` +
+    ? ["매출 비중 (실제 그 달)", "가정으로 바뀐 매출", "업종 기여", "실제", "가정"]
+    : ["매출 비중 (이상기상이 없었다면)", "그 달 매출 변화", "업종 기여", "이상기상이 없었다면", "실제"];
+  return title + `<div class="rentsort">${sortButtonsHtml("industry", INDUSTRY_SORTS, state.sorts.industry)}</div>` +
     `<div class="scroll full"><table><thead><tr><th>업종</th><th>점포 수</th>${head.map((h) => `<th>${h}</th>`).join("")}` +
     `<th>부담률 변화 (${state.pyeong}평)</th></tr></thead><tbody>${body}${total}</tbody></table></div>`;
 }
@@ -1120,8 +1107,8 @@ function monthsTableHtml(marketId) {   // 고른 상권의 7~12월 (실제 이�
       `<td>${burdenText(row.burdenAfter)}</td><td class="${deltaTone(delta)}">${pointText(delta)}</td></tr>`;
   }).join("");
   return `<h3 class="rentsub">${featureById[marketId].properties.label} · 7~12월</h3>` +
-    `<div class="scroll full"><table><thead><tr><th>달</th><th>폭염일</th><th>강수일</th><th>㎡당 월임대료</th><th>c · 이상기상이 없었다면</th><th>r · 그 달 매출 변화</th>` +
-    `<th>c_s · 실제</th><th>부담률 변화</th></tr></thead><tbody>${body}</tbody></table></div>`;
+    `<div class="scroll full"><table><thead><tr><th>달</th><th>폭염일</th><th>강수일</th><th>㎡당 월임대료</th><th>이상기상이 없었다면</th><th>그 달 매출 변화</th>` +
+    `<th>실제</th><th>부담률 변화</th></tr></thead><tbody>${body}</tbody></table></div>`;
 }
 
 // 칸 그리기: 머리(상권 고르기·보기·달) + 평수·가정 시나리오 슬라이더(index.html에 고정, 다시 만들지 않음) + 본문. 슬라이더를 끌 때는 본문과 상세 카드 줄만 다시 그림
@@ -1144,24 +1131,6 @@ function goToDay(day) {   // 날짜를 옮김 (날짜로 보기 탭에도 이어
   setHash();
 }
 const goToMonth = (month) => goToDay(DAYS.findIndex((d) => +d.slice(5, 7) === month));   // 그 달 1일로
-function burdenNotes() {   // 칸 아래 주석 (식, 정의, 자료)
-  return [
-    "식: c_s(실제 부담률) = c(이상기상이 없었다면의 부담률) ÷ (1 + r), r(이상기상 때문에 바뀐 그 달 매출 변화율) = Σ_b w_b(이상기상이 없었을 때 업종 묶음 b의 그 달 매출 비중) × r_b(묶음 b의 그 달 매출 변화율).",
-    `c = 평수 × ${formatNumber(RENT.m2_per_pyeong, 4)}㎡ × ㎡당 월임대료 ÷ (이상기상이 없었다면의 점포당 그 달 매출) × 100. 한 달 매출은 그 달 날의 상권 추정 매출(분석 업종 ${N_INDUSTRIES}개, 웹 업종 묶음 ${GROUP_IDS.length}개)을 모두 더한 값이고, ` +
-      "점포 수는 그 묶음의 점포 수다. 금액 단위는 원으로 가정했다.",
-    `이상기상이 없었다면(08 노트북과 같음): 폭염일(일최고기온 33℃ 이상)은 일최고기온을 기준 기온(${D.regions.map((r) => `${r} ${temperature(CURVES.base_temp[r])}`).join(", ")}, ` +
-      "2025년 7~8월 폭염이 아닌 날 일최고기온의 중앙값)으로, 강수일(일강수량 10mm 이상)은 일강수량을 0mm로 바꾸고, 그 밖의 날은 그대로 둔다. 업종 묶음별 변화는 팀 모형(업종별 HGAM)의 날씨 곡선으로 낸다. " +
-      "날짜로 보기 탭의 일최고기온·일강수량 조작은 이 탭에 쓰지 않는다.",
-    "업종별 효과: w_b = 상권 매출 중 업종 묶음 b의 비중, r_b = 묶음 b의 그 달 매출 변화율, 업종 기여 = w_b × r_b(모두 더하면 r). c_b = 한 달 임대료 ÷ 업종 b 점포당 그 달 매출 × 100. 임대료는 업종 구분이 없는 1층 소규모 상가 값이다.",
-    "날짜별 효과: 그날 기여 = (그날 실제 매출 − 그날 이상기상이 없었다면의 매출) ÷ 그 달 이상기상이 없었다면의 매출로, 모두 더하면 r이다. 그날 부담률 기여 = −c × 그날 기여 ÷ (1 + r)로, 모두 더하면 c_s − c다. " +
-      "날짜를 누르면 고른 날짜가 그날로 바뀐다.",
-    "가정 시나리오: 실제 그 달에 일강수량 X mm인 날 n일과 일최고기온 T℃인 날 m일을 더한다. 비는 강수일이 아닌 날에서 먼저, 더위는 폭염일이 아닌 날에서 먼저 무작위로 고른다고 보고(넘치면 남은 수만큼 실제 강수일·폭염일의 값을 바꿈) 그 평균(기댓값)을 낸다. " +
-      "비와 더위는 따로 고르므로 같은 날 겹칠 수 있고, 겹친 날은 두 효과를 곱한다. 날마다 효과는 그날 실제 날씨 대비다. c(실제 그 달 부담률)에서 c_s = c ÷ (1 + r_s), r_s = Σ_b w_b(실제 그 달 매출 비중) × r_s,b. 요일 차이는 평균에 묻히고, 효과의 95% 구간은 보여 주지 않는다.",
-    "용도: 그 달 이상기상으로 줄어든 매출을 고정비(임대료) 부담으로 옮겨 설명한다. 상권끼리 순위를 매기는 지표가 아니다. 모든 점포가 같은 면적이라고 둔 가정이고(점포 바닥면적 자료 없음), 위층·지하 점포도 들어 있어 1층 임대료로 낸 부담률은 실제보다 클 수 있다.",
-    `임대료: ${RENT.source}. 7~9월은 2025년 3분기 값, 10~12월은 4분기 값을 쓴다. 공식 데이터셋(01~16)이 아닌 부가 데이터다. 값이 "월" 임대료라는 점은 받은 파일과 페이지에서 직접 확인하지 못했다.`,
-    "연결: 팀 상권과 한국부동산원 상권의 연결은 상권 중심에서 가장 가까운 지하철역과 주 행정동을 보고 정했다. 두 상권의 경계는 같지 않고, 같은 한국부동산원 상권에 묶인 상권끼리는 임대료가 같다. 연결이 없는 상권은 이 탭에 나오지 않는다.",
-  ];
-}
 function syncScenarioControls() {   // 가정 시나리오 슬라이더·입력 칸의 범위(그 달 날 수)·값·안내 글을 맞춤 (입력 중인 칸은 건드리지 않음)
   const month = monthOf(state.day);
   const days = daysOfMonth(month);
@@ -1216,9 +1185,8 @@ function renderBurdenPanel() {
   const modeButtons = [["actual", "실제 이상기상"], ["scenario", "가정 시나리오"]]
     .map(([mode, name]) => `<button data-mode="${mode}" class="${state.burdenMode === mode ? "on" : ""}">${name}</button>`).join("");
   const monthButtons = MONTHS.map((m) => `<button data-month-go="${m}" class="${m === month ? "on" : ""}">${m}월</button>`).join("");
-  $("burdenHead").innerHTML = `<div class="detailhead"><div><h2>월 임대료 부담률<span class="rent-tag">외부 자료 · 한국부동산원</span></h2>
-    <p>점포 한 곳의 한 달 임대료가 그 점포 한 달 매출의 몇 %인가 · ${scenarioMode ? "실제 그 달에 비·더위를 더하면 얼마나 바뀌나" : "그 달 실제 폭염일·강수일 때문에 얼마나 바뀌었나"}` +
-    ` · ㎡당 월임대료 ${quarterLabel(month)} 값</p></div>
+  $("burdenHead").innerHTML = `<div class="detailhead"><div><h2>월 임대료 부담률</h2>
+    <p>점포 한 곳의 한 달 임대료가 그 점포 한 달 매출의 몇 %인가</p></div>
     <div class="renttools">${marketSelect}<div class="ratios" role="group" aria-label="보기">${modeButtons}</div><div class="ratios" role="group" aria-label="달">${monthButtons}</div></div></div>`;
   const head = $("burdenHead");
   head.querySelectorAll("[data-month-go]").forEach((b) => (b.onclick = () => goToMonth(+b.dataset.monthGo)));
@@ -1260,8 +1228,8 @@ function renderBurdenBody() {
   const presentKinds = scenarioMode ? [] : KIND_ORDER.filter((kind) => daysOfMonth(month).some((day) => kindOfDay(state.region, day) === kind));
   const kindNames = presentKinds.includes("both") ? KIND_ONLY_LABEL : KIND_LABEL;
   const columns = scenarioMode
-    ? ["c · 실제 그 달", "r_s · 가정으로 바뀐 그 달 매출", "c_s · 가정 시나리오"]
-    : ["c · 이상기상이 없었다면", "r · 그 달 매출 변화", ...presentKinds.map((kind) => `${kindNames[kind]} 기여`), "c_s · 실제"];
+    ? ["실제 그 달", "가정으로 바뀐 그 달 매출", "가정 시나리오"]
+    : ["이상기상이 없었다면", "그 달 매출 변화", ...presentKinds.map((kind) => `${kindNames[kind]} 기여`), "실제"];
   body.innerHTML = focus + `<div class="rentinfo">${summary}</div>` +
     `<div class="rentsort">${sortButtonsHtml("market", MARKET_SORTS, state.sorts.market)}</div>` +
     `<div class="scroll full"><table><thead><tr><th>상권</th><th>한국부동산원 상권</th><th>㎡당 월임대료</th><th>점포 수</th><th>점포당 그 달 매출</th>` +
@@ -1335,17 +1303,14 @@ function initBurden() {   // 월 임대료 부담률 탭의 처음 상태, 탭 �
       else syncScenarioControls();
     };
   }
-  $("burdenNotes").innerHTML = burdenNotes().map((note) => `· ${note}`).join("<br>");
 }
 
-// ------------------------------------------------------------------ 지역 전환, model_id 표시, 더미 배너, 주소 상태
+// ------------------------------------------------------------------ 지역 전환, 더미 배너, 주소 상태
 function updateBanner() {
   const dummy = D.meta.fields.filter((f) => f.model_id === "dummy");
   $("dummyBanner").classList.toggle("on", dummy.length > 0);
   $("dummyBanner").textContent = "더미 데이터 — 실제 결과 아님";
   $("dummyBanner").title = "더미로 채운 필드: " + dummy.map((f) => f.label).join(", ");
-  $("modelId").textContent = `model_id: ${[...new Set(D.meta.fields.map((f) => f.model_id))].join(" · ")}`;
-  $("modelId").title = D.meta.fields.map((f) => `${f.label}: ${f.model_id}`).join("\n");
 }
 function setHash() {   // 주소 끝: #2025-08-02 또는 #2025-08-02:행정동 id
   history.replaceState(null, "", location.pathname + location.search + "#" + DAYS[state.day] + (state.dong ? ":" + state.dong : ""));
