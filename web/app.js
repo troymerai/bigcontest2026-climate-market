@@ -257,14 +257,14 @@ const textWidth = (text, size) => [...text].reduce((total, ch) => total + (ch.ch
 const LABEL_GAP = 2;                                       // 글자 상자 사이 최소 여백 (화면 좌표)
 const freeBox = (box, taken) => !taken.some((t) => box[0] < t[2] + LABEL_GAP && box[2] > t[0] - LABEL_GAP && box[1] < t[3] + LABEL_GAP && box[3] > t[1] - LABEL_GAP);
 const boxInside = (box) => box[0] >= 0 && box[1] >= 0 && box[2] <= MAP_W && box[3] <= MAP_H;   // 글자 상자가 지도 안에 다 들어감
-function drawMarketNames(layer, items, screen, taken, always) {   // 상권 이름 [글, 경위도]: 화면 밖은 뺌. always가 아니면 지도 끝에 걸리거나 다른 글자와 겹치는 이름도 뺌
-  for (const [text, point] of items) {
+function drawMarketNames(layer, items, screen, taken, always) {   // 상권 이름 [글, 경위도, 더할 class(없어도 됨)]: 화면 밖은 뺌. always가 아니면 지도 끝에 걸리거나 다른 글자와 겹치는 이름도 뺌
+  for (const [text, point, extraClass] of items) {
     const q = screen(point);
     const half = textWidth(text, 10) / 2 + 2;
     const box = [q[0] - half, q[1] - 10, q[0] + half, q[1] + 3];
     if (!inside(q) || (!always && !(boxInside(box) && freeBox(box, taken)))) continue;
     taken.push(box);
-    const node = svgEl("text", { x: q[0].toFixed(1), y: q[1].toFixed(1), class: "marketname", "text-anchor": "middle" });
+    const node = svgEl("text", { x: q[0].toFixed(1), y: q[1].toFixed(1), class: extraClass ? "marketname " + extraClass : "marketname", "text-anchor": "middle" });
     node.textContent = text;
     layer.append(node);
   }
@@ -296,6 +296,7 @@ function drawStationNames(layer, shown, taken) {   // 역 이름: 지도 안에 
 // ------------------------------------------------------------------ 지도 확대: 휠(커서 기준)·끌기·단추. 두 지도가 같은 배율과 위치를 쓴다 (settings.md web.map.zoom)
 // 경계는 transform으로 키우고(선 굵기는 non-scaling-stroke로 그대로), 이름표·역은 확대한 자리에 같은 글자 크기로 다시 그린다
 const zoom = { k: 1, x: 0, y: 0, key: null };   // 화면 좌표 = 투영 좌표 × k + (x, y). key(지역|행정동)가 바뀌면 처음 배율로
+let flight = null;   // 행정동으로 들어가거나 나오는 움직임 중이면 {frame} (그동안 이름표를 그리지 않고 휠·끌기·단추·누름을 받지 않음)
 const mapLayers = {};                             // svg id → { project, worlds: [[g, 앞에 붙는 transform]], markets(지역 전체 지도의 상권 층), overlay, drawOverlay(층, 화면 좌표 함수) }
 function drawOverlays() {
   const transform = `translate(${zoom.x.toFixed(2)},${zoom.y.toFixed(2)}) scale(${zoom.k.toFixed(4)})`;
@@ -304,7 +305,7 @@ function drawOverlays() {
     for (const [g, before] of layer.worlds) g.setAttribute("transform", before + transform);
     if (layer.markets) layer.markets.style.display = zoom.k >= ZOOM.markets ? "" : "none";
     layer.overlay.replaceChildren();
-    layer.drawOverlay(layer.overlay, screen(layer.project));
+    if (!flight) layer.drawOverlay(layer.overlay, screen(layer.project));
     $(id).classList.toggle("zoomed", zoom.k > 1);
   }
   $("zoomOut").disabled = zoom.k <= 1;
@@ -320,7 +321,8 @@ function panBy(dx, dy) {   // 지도 밖 빈 곳이 보이지 않게 이동 범�
   scheduleZoom();
 }
 function zoomAt(point, factor) {   // point(화면 좌표) 자리를 그대로 둔 채 배율을 factor배 (1~ZOOM.max)
-  const k = Math.min(ZOOM.max, Math.max(1, zoom.k * factor));
+  if (flight) return;
+  const k =Math.min(ZOOM.max, Math.max(1, zoom.k * factor));
   zoom.x = point[0] - (point[0] - zoom.x) * (k / zoom.k);
   zoom.y = point[1] - (point[1] - zoom.y) * (k / zoom.k);
   zoom.k = k;
@@ -331,6 +333,7 @@ function initZoom() {
     const svg = $(id);
     const toSvg = (e) => { const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM().inverse()); return [p.x, p.y]; };
     svg.addEventListener("wheel", (e) => {
+      if (flight) { e.preventDefault(); return; }
       const factor = Math.exp(-e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? MAP_H : 1) * 0.002);
       if (factor < 1 && zoom.k <= 1) return;   // 가장 작은 배율에서 축소 쪽 휠은 페이지 스크롤로 넘김
       e.preventDefault();
@@ -338,7 +341,7 @@ function initZoom() {
     }, { passive: false });
     let drag = null;
     let dragged = false;
-    svg.addEventListener("pointerdown", (e) => { if (e.button === 0 && zoom.k > 1) drag = { id: e.pointerId, start: [e.clientX, e.clientY], last: toSvg(e), moving: false }; });
+    svg.addEventListener("pointerdown", (e) => { if (e.button === 0 && zoom.k > 1 && !flight) drag = { id: e.pointerId, start: [e.clientX, e.clientY], last: toSvg(e), moving: false }; });
     svg.addEventListener("pointermove", (e) => {
       if (!drag || drag.id !== e.pointerId) return;
       if (!drag.moving && Math.hypot(e.clientX - drag.start[0], e.clientY - drag.start[1]) < 4) return;
@@ -358,7 +361,72 @@ function initZoom() {
   }
   $("zoomIn").onclick = () => zoomAt([MAP_W / 2, MAP_H / 2], ZOOM.step);
   $("zoomOut").onclick = () => zoomAt([MAP_W / 2, MAP_H / 2], 1 / ZOOM.step);
-  $("zoomReset").onclick = () => { Object.assign(zoom, { k: 1, x: 0, y: 0 }); scheduleZoom(); };
+  $("zoomReset").onclick = () => { if (!flight) { Object.assign(zoom, { k: 1, x: 0, y: 0 }); scheduleZoom(); } };
+}
+
+// ------------------------------------------------------------------ 행정동으로 들어가고 나오는 움직임
+// 지역 전체 지도(등각 투영)와 행정동 확대 지도(북쪽 위)는 투영이 달라 한 장을 키워 이어 갈 수 없다. 그래서 지역 전체 지도를 그 행정동이 그림판을 채울 때까지
+// 키우고(끝 무렵 흐리게), 확대 지도로 바꿔 흐린 데서 또렷하게 한다. 돌아올 때는 거꾸로 그 행정동을 채운 배율에서 1배로 줄인다. 두 지도가 같이 움직인다.
+// 주소로 연 화면·월 임대료 부담률 탭·지역 전환은 움직이지 않고, 운영체제의 "동작 줄이기"가 켜져 있으면 바로 바꾼다
+const FLY_MS = 450;          // 키우거나 줄이는 시간 (밀리초)
+const FLY_DIM = 0.4;         // 바꾸는 순간의 지도 진하기 (1 = 그대로)
+const FLY_DIM_SHARE = 0.3;   // 움직임 가운데 흐려지는(나올 때는 또렷해지는) 몫 (끝 또는 처음)
+const reduceMotion = () => !!window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const mapStages = () => [$("mapBase"), $("mapScenario")];
+function dongFrame(region, dongId) {   // 지역 전체 지도에서 그 행정동이 지도를 맞추는 칸(FIT_W × FIT_H)을 채우는 배율과 위치 {k, x, y}
+  const project = overviewProjection(region);
+  let [minX, minY, maxX, maxY] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const polygon of polygonsOf(featureById[dongId].geometry)) for (const ring of polygon) for (const point of ring) {
+    const [x, y] = project(point);
+    [minX, minY, maxX, maxY] = [Math.min(minX, x), Math.min(minY, y), Math.max(maxX, x), Math.max(maxY, y)];
+  }
+  const k = Math.min(FIT_W / Math.max(maxX - minX, 1e-9), FIT_H / Math.max(maxY - minY, 1e-9));
+  return { k, x: MAP_W / 2 - ((minX + maxX) / 2) * k, y: MAP_H / 2 - ((minY + maxY) / 2) * k };
+}
+function animateZoom(from, to, onFrame, done) {   // 배율은 곱셈으로, 그림판 가운데에 오는 지도 자리는 직선으로 옮김 (천천히 출발해 천천히 멈춤)
+  const start = performance.now();
+  const centerOf = (z) => [(MAP_W / 2 - z.x) / z.k, (MAP_H / 2 - z.y) / z.k];
+  const [fromCenter, toCenter] = [centerOf(from), centerOf(to)];
+  const step = (now) => {
+    const t = Math.min(1, (now - start) / FLY_MS);
+    const eased = t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2;
+    const k = from.k * (to.k / from.k) ** eased;
+    const center = [fromCenter[0] + (toCenter[0] - fromCenter[0]) * eased, fromCenter[1] + (toCenter[1] - fromCenter[1]) * eased];
+    Object.assign(zoom, { k, x: MAP_W / 2 - center[0] * k, y: MAP_H / 2 - center[1] * k });
+    onFrame(t);
+    drawOverlays();
+    if (t < 1) flight.frame = requestAnimationFrame(step);
+    else { flight = null; done(); }
+  };
+  flight = { frame: requestAnimationFrame(step) };
+}
+function arrive() {   // 새로 그린 지도를 흐린 데서 또렷하게 (style.css .stage.arriving)
+  for (const stage of mapStages()) {
+    stage.style.opacity = "";
+    stage.classList.remove("arriving");
+    void stage.getBoundingClientRect();   // 같은 class를 다시 붙여도 처음부터 움직이도록
+    stage.classList.add("arriving");
+  }
+}
+function flyIn(dongId, open) {   // 지역 전체 지도를 그 행정동까지 키운 뒤 open()으로 확대 지도를 그림. 움직이는 중이면 누름을 받지 않음
+  if (flight) return;
+  if (reduceMotion()) { open(); return; }
+  const region = state.region;
+  animateZoom({ k: zoom.k, x: zoom.x, y: zoom.y }, dongFrame(region, dongId),
+    (t) => { for (const stage of mapStages()) stage.style.opacity = t > 1 - FLY_DIM_SHARE ? String(1 - ((t - (1 - FLY_DIM_SHARE)) / FLY_DIM_SHARE) * (1 - FLY_DIM)) : ""; },
+    () => {
+      if (state.region !== region || state.dong) { for (const stage of mapStages()) stage.style.opacity = ""; drawOverlays(); return; }   // 움직이는 사이 지역이나 화면이 바뀜
+      open();
+      arrive();
+    });
+}
+function flyOut(dongId) {   // 확대 지도에서 돌아온 직후: 지역 전체 지도를 그 행정동을 채운 배율에서 1배로 줄임
+  if (flight || reduceMotion() || !dongId || !featureById[dongId]) return;
+  const from = dongFrame(state.region, dongId);
+  Object.assign(zoom, from);
+  animateZoom(from, { k: 1, x: 0, y: 0 },
+    (t) => { for (const stage of mapStages()) stage.style.opacity = t < FLY_DIM_SHARE ? String(FLY_DIM + (t / FLY_DIM_SHARE) * (1 - FLY_DIM)) : ""; },
+    () => drawOverlays());
 }
 
 // ------------------------------------------------------------------ 지역 전체 지도 (등각 투영, 판 두께). 확대하면 상권 경계·상권 이름·역이 나타난다
@@ -476,7 +544,9 @@ function detailProjection(dongId) {   // 행정동 확대 범위 = 행정동 + �
 }
 function drawDetail(svgId, view) {
   // view: region, dongId, tint(행정동 바탕색), selectedMarket, industry(강조 업종), onPickMarket(id)
-  // 상권 조각 = 원래 상권 경계를 행정동 경계로 잘라 그린 것(clipPath). 색 = 원래 상권 전체의 대표 업종. 회색 = 인접 행정동·상권. 역은 자르지 않는다
+  // 상권 조각 = 원래 상권 경계를 행정동 경계로 잘라 그린 것(clipPath). 회색 = 인접 행정동·상권. 역은 자르지 않는다
+  //   고르기 전: 중립색 + 진한 테두리. 업종을 누르면 그 업종이 대표인 상권만 업종 색, 나머지는 회색
+  //   상권을 고르면: 그 상권을 남색으로 띄움(흰 겹선 + 그림자), 행정동 밖까지 이어지는 원래 상권 전체는 점선, 나머지 상권과 상권 밖 점포는 회색
   const svg = $(svgId);
   svg.replaceChildren();
   const project = detailProjection(view.dongId);
@@ -486,6 +556,14 @@ function drawDetail(svgId, view) {
   const clip = svgEl("clipPath", { id: svgId + "-clip" });
   clip.append(svgEl("path", { d: dongPath, "fill-rule": "evenodd", "clip-rule": "evenodd" }));
   defs.append(clip);
+  const pieces = piecesOf(view.dongId);
+  const chosen = pieces.some((p) => p.market_id === view.selectedMarket) && featureById[view.selectedMarket] ? view.selectedMarket : null;
+  const chosenPath = chosen ? pathOf(featureById[chosen].geometry, project) : "";
+  if (chosen) {
+    const marketClip = svgEl("clipPath", { id: svgId + "-market-clip" });
+    marketClip.append(svgEl("path", { d: chosenPath, "fill-rule": "evenodd", "clip-rule": "evenodd" }));
+    defs.append(marketClip);
+  }
   const world = svgEl("g");
   const neighbors = featuresOf(DONGS, view.region).filter((f) => f.properties.market_id !== view.dongId);
   for (const f of neighbors) world.append(svgEl("path", { d: pathOf(f.geometry, project), class: "context-dong", "fill-rule": "evenodd" }));
@@ -493,6 +571,7 @@ function drawDetail(svgId, view) {
     world.append(svgTitle(svgEl("path", { d: pathOf(f.geometry, project), class: "context-market", "fill-rule": "evenodd" }),
       `${f.properties.label} (원래 상권 전체) · 선택 동 밖은 회색`));
   }
+  if (chosen) world.append(svgEl("path", { d: chosenPath, class: "market-whole", "fill-rule": "evenodd" }));   // 원래 상권 전체 (행정동 안은 아래 바탕이 덮음)
   world.append(svgEl("path", { d: dongPath, fill: view.tint, class: "surface quiet", "fill-rule": "evenodd" }));
   const group = svgEl("g", { "clip-path": `url(#${svgId}-clip)` });
   const stores = D.stores[view.region];
@@ -503,21 +582,32 @@ function drawDetail(svgId, view) {
     const q = project([stores.lon[i] / 1e5, stores.lat[i] / 1e5]);
     dots += `M${q[0].toFixed(1)} ${q[1].toFixed(1)}h0`;
   }
-  group.append(svgEl("path", { d: dots, class: "marker" }));
-  const pieces = piecesOf(view.dongId);
+  group.append(svgEl("path", { d: dots, class: chosen ? "marker muted" : "marker" }));
+  if (chosen) {   // 고른 상권 안 점포만 주황 (같은 점을 고른 상권 모양으로 한 번 더 잘라 그림. 남색 조각 아래라 비쳐 보임)
+    const chosenDots = svgEl("g", { "clip-path": `url(#${svgId}-market-clip)` });
+    chosenDots.append(svgEl("path", { d: dots, class: "marker" }));
+    group.append(chosenDots);
+  }
+  let chosenPiece = null;
   for (const piece of pieces) {
     const market = featureById[piece.market_id];
     if (!market) continue;
     const industry = dominantIndustry(piece.market_id);
-    const selected = view.selectedMarket === piece.market_id;
-    const path = svgEl("path", { d: pathOf(market.geometry, project), class: "market" + (selected ? " selected" : ""), "fill-rule": "evenodd" });
-    path.style.fill = industryColor(industry);
-    path.style.stroke = industryColor(industry);
-    path.style.fillOpacity = selected ? ".65" : ".38";
-    if (view.industry && view.industry !== industry) path.style.opacity = ".15";
+    const selected = piece.market_id === chosen;
+    const industryOn = !selected && view.industry && view.industry === industry;
+    const faded = !selected && !industryOn && (chosen || view.industry);
+    const path = svgEl("path", { d: selected ? chosenPath : pathOf(market.geometry, project), "fill-rule": "evenodd",
+      class: "piece" + (selected ? " selected" : industryOn ? " industry-on" : faded ? " faded" : "") });
+    if (industryOn) {
+      path.style.fill = industryColor(industry);
+      path.style.stroke = industryColor(industry);
+    }
     pickable(path, `${piece.label} · 대표 업종 ${shortName(industry)}`, () => view.onPickMarket(piece.market_id));
-    group.append(svgTitle(path, `${piece.label} · 원래 상권 전체 대표 업종: ${shortName(industry)} · 누르면 상권 표`));
+    svgTitle(path, `${piece.label} · 원래 상권 전체 대표 업종: ${shortName(industry)} · 누르면 상권 표`);
+    if (selected) chosenPiece = path;
+    else group.append(path);
   }
+  if (chosenPiece) group.append(svgEl("path", { d: chosenPath, class: "piece-halo", "fill-rule": "evenodd" }), chosenPiece);   // 고른 상권은 맨 위에: 흰 겹선 → 남색 조각(그림자)
   world.append(group);
   world.append(svgEl("path", { d: dongPath, class: "selected-boundary", "fill-rule": "evenodd" }));
   const overlay = svgEl("g");
@@ -533,7 +623,7 @@ function drawDetail(svgId, view) {
     const top = svgEl("g");
     layer.append(under, top);
     const taken = [];
-    drawMarketNames(top, pieces.filter((p) => featureById[p.market_id]).map((p) => [p.label, [p.lon, p.lat]]), screen, taken, true);
+    drawMarketNames(top, pieces.filter((p) => featureById[p.market_id]).map((p) => [p.label, [p.lon, p.lat], chosen && p.market_id !== chosen ? "faded" : ""]), screen, taken, true);
     drawStationNames(under, drawStationMarks(under, view.region, screen, taken), taken);
     for (const f of neighbors) {
       const q = screen([f.properties.lon, f.properties.lat]);
@@ -670,7 +760,14 @@ function initControls() {
     };
   }
   $("dvReset").onclick = () => { state.temp = null; state.rain = null; update(); };
-  $("back").onclick = () => { Object.assign(state, { dong: null, piece: null, scope: "dong", industry: null }); update(); setHash(); };
+  $("back").onclick = () => {
+    if (flight) return;
+    const leaving = state.dong;
+    Object.assign(state, { dong: null, piece: null, scope: "dong", industry: null });
+    update();
+    setHash();
+    flyOut(leaving);
+  };
   renderPlayRow();
 }
 function renderPlayRow() {
@@ -775,12 +872,14 @@ function update() {
     drawDetail("mapScenario", { ...common, tint: changeFill(r.rate, scale, 0.3) });
     $("legend").textContent = "";
   } else {
-    const pick = (id) => { Object.assign(state, { dong: id, piece: null, scope: "dong", industry: null }); update(); setHash(); };
+    const pick = (id) => flyIn(id, () => { Object.assign(state, { dong: id, piece: null, scope: "dong", industry: null }); update(); setHash(); });
     const pickMarket = (id, dong) => {   // 상권을 누르면 그 행정동을 열고, 그 행정동 안에 그 상권 조각이 있으면 상권까지 고름
       const piece = piecesOf(dong).some((p) => p.market_id === id) ? id : null;
-      Object.assign(state, { dong, piece, scope: piece ? "market" : "dong", industry: null });
-      update();
-      setHash();
+      flyIn(dong, () => {
+        Object.assign(state, { dong, piece, scope: piece ? "market" : "dong", industry: null });
+        update();
+        setHash();
+      });
     };
     drawOverview("mapBase", { region, fill: (id) => amountFill(rows[id].base, max), labelLines: (id) => [unitName(id), money(rows[id].base)],
       tooltip: (id) => `${unitName(id)} · ${money(rows[id].base)}`, onPick: pick, onPickMarket: pickMarket });

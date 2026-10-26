@@ -88,7 +88,23 @@ input[type=range]{width:100%;accent-color:var(--ink)}
 .market:hover,.market.selected{fill-opacity:.4;stroke:#113b49;stroke-width:2.2}
 .market.overview:hover{fill-opacity:.35;stroke:#1f2a2e;stroke-width:1.6}
 .marker{fill:none;stroke:#d99047;stroke-opacity:.65;stroke-width:2.6;stroke-linecap:round;vector-effect:non-scaling-stroke;pointer-events:none}
+.marker.muted{stroke:#a9b2ad;stroke-opacity:.55}
+/* 행정동 확대 지도의 상권 조각: 고르기 전 = 중립색 + 진한 테두리, 업종 강조 = 업종 색(fill·stroke는 app.js), 고른 상권 = 남색으로 띄움, 나머지 = 회색 */
+.piece{fill:#ffffff;fill-opacity:.4;stroke:#33424a;stroke-width:1.4;vector-effect:non-scaling-stroke;cursor:pointer}
+.piece:hover{fill-opacity:.62;stroke:#12324f;stroke-width:2.4}
+.piece.industry-on{fill-opacity:.6;stroke-width:1.8}
+.piece.faded{fill:#c9cfcc;fill-opacity:.2;stroke:#9aa5a0;stroke-width:1}
+.piece.faded:hover{fill-opacity:.4;stroke:#4f5d64;stroke-width:1.8}
+.piece.selected{fill:#1f5a99;fill-opacity:.58;stroke:#0f2c47;stroke-width:2.6;filter:drop-shadow(0 4px 3px rgba(15,44,71,.45))}
+.piece.selected:hover{fill-opacity:.6}
+.piece-halo{fill:none;stroke:#fff;stroke-width:6.5;stroke-linejoin:round;vector-effect:non-scaling-stroke;pointer-events:none}
+.market-whole{fill:#1f5a99;fill-opacity:.1;stroke:#0f2c47;stroke-width:1.6;stroke-dasharray:5 4;vector-effect:non-scaling-stroke;pointer-events:none}
 .marketname{font-size:10px;fill:#2a3033;font-weight:700;paint-order:stroke;stroke:white;stroke-width:3;pointer-events:none}
+.marketname.faded{fill:#8f9994;font-weight:500}
+/* 행정동을 누를 때: 지역 전체 지도를 키운 뒤 확대 지도를 흐린 데서 또렷하게 (app.js flyIn·flyOut) */
+@keyframes map-arrive{from{opacity:.4}to{opacity:1}}
+.stage.arriving{animation:map-arrive .25s ease-out}
+@media (prefers-reduced-motion: reduce){.stage.arriving{animation:none}}
 .station{fill:#7253a8;stroke:white;stroke-width:1}
 .stationname{font-size:8px;fill:#7253a8;paint-order:stroke;stroke:white;stroke-width:2;pointer-events:none}
 .context-dong{fill:#f0f1ee;stroke:#c4ccc6;stroke-width:1;vector-effect:non-scaling-stroke}
