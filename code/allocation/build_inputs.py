@@ -4,7 +4,7 @@
     python code/allocation/build_inputs.py      (flow16.py, card_dong.py, stage2_build.py 다음에. 약 1분)
 
 규칙은 settings.md allocation.learn (경기 8개 시, 2025년 7~12월, 점포 2025년 10월). 팀원이 음식점 매출로 만든
-시 → 행정동 배분 틀의 입력과 같은 뜻의 표를 분석 업종(공통 업종 가운데 modeling.excluded_industries를 뺀 것) 모두에 대해 만든다.
+시 → 행정동 배분 틀의 입력과 같은 뜻의 표를 다운스케일링 업종(공통 업종 가운데 modeling.downscaling_excluded_industries를 뺀 것) 모두에 대해 만든다.
 
 결과 (dataset/results/allocation/경기_학습_입력/, git에 올리지 않는다)
   sales.parquet          시 × 행정동 × 업종(g) × 날의 카드 매출. 행정동은 그 시의 2025년 카드 자료에 나오는 행정동 전부 (매출이 없으면 행이 없다)
@@ -40,7 +40,7 @@ OUT = X.out_dir("경기_학습_입력")
 NOTES = {}
 
 industries = pd.read_csv(X.HERE.parent / "team_tables" / "common_industries.csv", dtype=str)
-excluded = set(common.get(cfg, "modeling.excluded_industries"))
+excluded = set(common.get(cfg, "modeling.downscaling_excluded_industries"))
 industries = industries[~industries["common_name"].isin(excluded)]
 groups = list(industries.sort_values("order", key=lambda order: order.astype(int))["ksic_group"])
 print(f"업종 {len(groups)}개: {', '.join(industries['common_name'])}")

@@ -3,9 +3,9 @@
 이 프로젝트의 파이썬 파일은 다섯 개입니다.
 - common.py     (이 파일) 설정(settings.md)을 읽고 검사하며, 파일을 읽고 저장하는 도구
 - preprocess.py 공식 데이터셋(dataset/raw)을 분석 입력(dataset/processed)으로 바꾸는 전처리 전부
-- analysis.py   분석 노트북(notebooks/01~11)이 부르는 분석 함수
+- analysis.py   분석 노트북(notebooks/01~10)이 부르는 분석 함수
 - modeling.py   팀 모델링(노트북 04·05·06): 업종별 HGAM(팀 모형)과 비교 모델 (팀의 R 코드를 옮긴 것)
-- support.py    지원 대상 선정과 대응(노트북 10)·예산 배분(노트북 11): 피해 규모의 구간·순피해·기대피해, 쿠폰·장기 대응, 경기 백테스트, 지역 → 행정동 → 상권 배정
+- support.py    예상 피해 규모와 우선 지원 대상 선정(노트북 10): 피해 규모의 구간·순피해·기대피해, 1차 지역 × 업종 → 2차 상권 → 3차 상권 안 업종
 (따로 돌리는 스크립트 폴더: team_tables/ 팀 공유 표, allocation/ 시·구 매출을 행정동·상권으로 나누는 규칙을 경기에서 배우고 시험)
 
 원칙
@@ -134,7 +134,7 @@ SCHEMA = {
     "subway.stations": _u(kind=MAP), "subway.lines": _u(kind=MAP),
     "warnings.target": _u(kind=MAP), "warnings.types": _u(),
     "market_area.main_snapshot": _u(), "market_area.allocation": _u(["dong_then_market_piece"]),
-    "market_area.no_store_card_industries": _u(), "market_area.split_bundles": _u(kind=MAP), "market_area.bundle_scope": _u(["team_tables"]), "market_area.vulnerability": _u(kind=MAP),
+    "market_area.no_store_card_industries": _u(), "market_area.split_bundles": _u(kind=MAP), "market_area.downscaling_example": _u(kind=MAP), "market_area.bundle_scope": _u(["team_tables"]), "market_area.vulnerability": _u(kind=MAP),
     "market_area.amount_range": _u(kind=MAP), "market_area.scenarios": _u(kind=MAP),
     "market_area.piece_examples": _u(kind=MAP), "market_area.piece_cross_share": _u(),
     "flow.table": _u(["flow_age_pop"]), "flow.dedup": _u(["drop_exact_duplicate_rows"]), "flow.overlay": _u(["point_in_market"]), "flow.age_correction": _u(["card_by_bundle_times_flow_ratio"]),
@@ -155,13 +155,13 @@ SCHEMA = {
     "web.date_view.play_ms": _u(), "web.date_view.play_speeds": _u(kind=MAP), "web.date_view.play_spans": _u(),
     "web.map.overview_frame": _u(kind=MAP), "web.map.frame_pad": _u(), "web.map.min_piece_m2": _u(), "web.map.zoom": _u(kind=MAP),
     "web.map.overview_outline": _u(kind=MAP), "web.map.change_color_min_pct": _u(),
-    "web.dong.simplify_m": _u(), "web.response_cards": _u(), "web.dummy": _u(kind=MAP),
+    "web.dong.simplify_m": _u(), "web.dummy": _u(kind=MAP),
     "web.market_names": _u(kind=MAP), "web.market_label.main_dong": _u(["most_stores"]), "web.market_label.order": _u(["n_store_desc"]),
     "web.stations.merge_same_name_m": _u(), "web.stations.max_outside_m": _u(),
     "web.rent.area": _u(kind=MAP), "web.rent.month_quarter": _u(kind=MAP), "web.rent.links": _u(kind=MAP),
-    "web.rent.pyeong": _u(kind=MAP), "web.rent.m2_per_pyeong": _u(), "web.rent.scenario": _u(kind=MAP),
+    "web.rent.pyeong": _u(kind=MAP), "web.rent.m2_per_pyeong": _u(), "web.rent.scenario": _u(kind=MAP), "web.rent.example": _u(kind=MAP),
     # 팀 모델링 (노트북 04·05·06, code/modeling.py)
-    "modeling.table": _u(), "modeling.excluded_industries": _u(), "modeling.datasets": _u(),
+    "modeling.table": _u(), "modeling.downscaling_excluded_industries": _u(), "modeling.downscaling_noise": _u(kind=MAP), "modeling.datasets": _u(),
     "modeling.team_results_dir": _u(), "modeling.team_holdout_reference": _u(),
     "modeling.target": _u(["log1p_amount"]),
     "modeling.trend_origin": _u(kind=MAP), "modeling.inputs.categorical": _u(), "modeling.inputs.binary": _u(),
@@ -173,14 +173,13 @@ SCHEMA = {
     "modeling.lightgbm.n_rounds": _u(), "modeling.lightgbm.params": _u(kind=MAP),
     "modeling.n_threads": _u(), "modeling.wape_goal": _u(), "modeling.holdout_dataset": _u(),
     "modeling.hgam": _u(kind=MAP), "modeling.read_at": _u(kind=MAP),
-    # 시·구 매출을 행정동과 상권으로 나누기 (code/allocation/, 08·09·11 노트북)
+    # 시·구 매출을 행정동과 상권으로 나누기 (code/allocation/, 08·09 노트북)
     "allocation.gyeonggi_validation": _u(kind=MAP), "allocation.learn": _u(kind=MAP), "allocation.candidates": _u(kind=MAP),
     "allocation.reference_method": _u(), "allocation.counterpart_regions": _u(kind=MAP), "allocation.sex_age_groups": _u(kind=MAP),
     "allocation.gangnam_chuncheon": _u(kind=MAP),
-    # 지원 대상 선정과 대응 (노트북 10, code/support.py). 안쪽 키는 support.py가 이름으로 읽는다
+    # 예상 피해 규모와 우선 지원 대상 선정 (노트북 10, code/support.py). 안쪽 키는 support.py와 10 노트북이 이름으로 읽는다
     "support.effects": _u(kind=MAP), "support.net_damage": _u(kind=MAP), "support.climatology": _u(kind=MAP),
-    "support.coupon": _u(kind=MAP), "support.closure": _u(kind=MAP),
-    "support.priority": _u(kind=MAP), "support.backtest": _u(kind=MAP), "support.heat_scenario_b": _u(kind=MAP), "support.prevention": _u(kind=MAP), "support.budget": _u(kind=MAP),
+    "support.selection": _u(kind=MAP),
 }
 _PATS = [(p.split("."), s) for p, s in SCHEMA.items()]
 

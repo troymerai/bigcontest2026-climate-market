@@ -19,7 +19,7 @@
   시험_선택.csv         업종 × 남긴 시: 고른 변환, 유동인구 변환 계열 가운데 고른 변환(flow_chosen)과 후보마다의 검증 오차
   시험_예측.parquet     업종 × 시 × 행정동 × 날(22일~말일): 실제와 방법마다의 나눈 값 (쓸 수 있는 후보, 고른 방식, 변환 계열 가운데 고른 방식)
   시험_WAPE.csv         업종 × 방법 × 범위(경기 8개 시, 강남 대응 지역, 춘천 대응 지역, 대응 지역 합): WAPE
-  기간_오차.parquet      업종 × 시 × 행정동: 22일~말일 합계의 실제와 고른 방법의 나눈 값, log 비 (10·11 노트북의 배분 오차 추출에 씀)
+  기간_오차.parquet      업종 × 시 × 행정동: 22일~말일 합계의 실제와 고른 방법의 나눈 값, log 비 (10 노트북의 배분 오차 추출에 씀)
 """
 import os
 
@@ -285,7 +285,7 @@ def main():
     입력: 없음 (settings.md, code/team_tables/common_industries.csv, 경기_학습_입력/ 표)
     출력: 없음(파일 저장: 경기_학습/ 의 무게_세세분류.csv, 고른_변환.csv, 시험_선택.csv, 시험_예측.parquet, 시험_WAPE.csv, 기간_오차.parquet)
     알고리즘
-    1. 공통 업종 표에서 modeling.excluded_industries를 빼고 순서대로 업종 목록을 만듦
+    1. 공통 업종 표에서 modeling.downscaling_excluded_industries를 빼고 순서대로 업종 목록을 만듦
     2. 업종마다 learn_industry를 여러 프로세스로 돌림 (CPU 수 − 2개까지)
     3. 시험 예측을 모아 wape_table로 WAPE를 냄
     4. 고른 방식의 시험 예측(시험 기간의 날들)을 업종 × 시 × 행정동으로 더하고 log(실제 ÷ 나눈 값)를 냄 (둘 다 양수인 행만)
@@ -294,7 +294,7 @@ def main():
     started = time.time()
     cfg = common.load()
     industries = pd.read_csv(X.HERE.parent / "team_tables" / "common_industries.csv", dtype=str)
-    industries = industries[~industries["common_name"].isin(common.get(cfg, "modeling.excluded_industries"))]
+    industries = industries[~industries["common_name"].isin(common.get(cfg, "modeling.downscaling_excluded_industries"))]
     jobs = list(industries.sort_values("order", key=lambda order: order.astype(int))[["ksic_group", "common_name"]].itertuples(index=False, name=None))
     with ProcessPoolExecutor(max_workers=min(len(jobs), max(1, (os.cpu_count() or 2) - 2))) as pool:
         results = list(pool.map(learn_industry, jobs))

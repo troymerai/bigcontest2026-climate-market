@@ -1,4 +1,4 @@
-"""팀 모델링: 업종별 HGAM으로 날씨 효과를 재고, 같은 구조로 예측 성능을 비교한다 (노트북 04·05·06이 부르고, 08~11은 저장한 HGAM을 읽는다).
+"""팀 모델링: 업종별 HGAM으로 날씨 효과를 재고, 같은 구조로 예측 성능을 비교한다 (노트북 04·05·06이 부르고, 08~10은 저장한 HGAM을 읽는다).
 
 팀원 코드(R, 트리 모델은 Python)를 이 저장소의 파이썬으로 옮긴 것이다. 원래 코드와 팀원이 돌린 결과표는 docs/team_modeling/ 에 있다.
 - 업종별 모델 (docs/team_modeling/업종별_모델/): 이 파일의 본문.
@@ -97,19 +97,49 @@ def dataset_names(cfg: dict) -> list[str]:
     return list(common.get(cfg, "modeling.datasets"))
 
 
-def analysis_industries(cfg: dict, table: pd.DataFrame) -> list[str]:
+def downscaling_industries(cfg: dict, table: pd.DataFrame) -> list[str]:
     """
-    분석에 쓰는 공통 업종 목록을 냄 (팀 공유 표의 업종에서 뺄 업종을 뺀 것)
+    다운스케일링(행정동·상권 배분, 상권, 웹, 피해 규모)에 쓰는 공통 업종 목록을 냄 (팀 공유 표의 업종에서 뺄 업종을 뺀 것)
     입력: cfg 설정(settings.md) / table 팀 공유 표 (지역 × 업종 × 날 행, industry 열)
     출력: 리스트 [업종 이름] (정렬)
     알고리즘
-    1. modeling.excluded_industries가 모두 표에 있는지 확인함 (없으면 멈춤)
+    1. modeling.downscaling_excluded_industries가 모두 표에 있는지 확인함 (없으면 멈춤)
     2. 표의 업종에서 뺄 업종을 빼고 정렬함
     """
-    excluded = set(common.get(cfg, "modeling.excluded_industries"))
+    excluded = set(common.get(cfg, "modeling.downscaling_excluded_industries"))
     present = set(table["industry"])
     assert excluded <= present, f"팀 공유 표에 없는 업종을 빼라고 했다: {sorted(excluded - present)}"
     return sorted(present - excluded)
+
+
+def daily_noise(table: pd.DataFrame, cfg: dict) -> pd.DataFrame:
+    """
+    칸(지역 × 업종)마다 하루 매출의 흔들림을 잼 (다운스케일링에서 뺄 업종을 고를 때 본 값)
+    입력: table 팀 공유 표 (지역 × 업종 × 날 행, amount 원, year·month·dow·is_holiday·is_chuseok_break 열) / cfg 설정(modeling.downscaling_noise)
+    출력: 표 (칸 한 행) — data, region, industry, ksic_group, residual_sd(log 단위 표준편차), big_move_share(크게 흔들린 날의 비율, 0~1)
+    알고리즘
+    1. 칸마다 공휴일·추석 연휴가 아닌 날(평상시 달력의 날)을 고름
+    2. log(1 + 매출)에서 평상시 날 평균을 빼고, 연도·월 평균과 요일 평균(평상시 날로 잰 값)을 iterations번 번갈아 뺌
+    3. 평상시 날 잔차의 표준편차와 |잔차| > log(big_move_ratio)인 날의 비율을 냄
+    """
+    settings = common.get(cfg, "modeling.downscaling_noise")
+    rows = []
+    for (data, region, industry), cell in table.groupby(["data", "region", "industry"], sort=False):
+        log_sales = np.log1p(cell["amount"].to_numpy(float))
+        month_key = (cell["year"].astype(str) + "-" + cell["month"].astype(str)).to_numpy()
+        dow_key = cell["dow"].astype(str).to_numpy()
+        regular_day = ((cell["is_holiday"] == 0) & (cell["is_chuseok_break"] == 0)).to_numpy()
+        residual = log_sales - log_sales[regular_day].mean()
+        for _ in range(settings["iterations"]):
+            month_mean = pd.Series(residual[regular_day]).groupby(month_key[regular_day]).mean()
+            residual = residual - pd.Series(month_key).map(month_mean).to_numpy()
+            dow_mean = pd.Series(residual[regular_day]).groupby(dow_key[regular_day]).mean()
+            residual = residual - pd.Series(dow_key).map(dow_mean).to_numpy()
+        regular_residual = residual[regular_day]
+        rows.append({"data": data, "region": region, "industry": industry, "ksic_group": cell["ksic_group"].iloc[0],
+                     "residual_sd": regular_residual.std(),
+                     "big_move_share": float((np.abs(regular_residual) > np.log(settings["big_move_ratio"])).mean())})
+    return pd.DataFrame(rows)
 
 
 def input_columns(cfg: dict, input_set: str = "base") -> dict:
@@ -133,15 +163,16 @@ def input_columns(cfg: dict, input_set: str = "base") -> dict:
     }
 
 
-def load_table(cfg: dict, all_industries: bool = False) -> pd.DataFrame:
+def load_table(cfg: dict, downscaling_only: bool = False) -> pd.DataFrame:
     """
     팀 공유 표를 읽고 모델이 쓰는 열(log 매출, 추세, log 강수, 칸, 추석 날 표시)을 더함
-    입력: cfg 설정(settings.md) / all_industries 업종 범위 (False = 분석 업종(modeling.excluded_industries를 뺀 것), True = 팀 공유 표 17개 그대로)
+    입력: cfg 설정(settings.md) / downscaling_only 업종 범위 (False = 팀 공유 표의 공통 업종 17개 그대로(효과 추정·예측 성능),
+      True = 다운스케일링 업종(modeling.downscaling_excluded_industries를 뺀 것))
     출력: 표 (지역 × 업종 × 날 행, 강남·춘천 2025년 184일 + 경기 2022~2025년 736일) — 원래 열 + log_amount(log(1+매출 원)),
       trend(일), year_number, rain_log(log(1+mm)), cell(지역_업종), chuseok_day_1~3(0/1)
     알고리즘
     1. settings.md modeling.table의 parquet을 읽음 (없으면 만드는 명령을 알려 주고 멈춤)
-    2. cell_used = 1인 행만 남기고, all_industries가 False면 분석 업종만 남김
+    2. cell_used = 1인 행만 남기고, downscaling_only가 참이면 다운스케일링 업종만 남김
     3. 날짜형으로 바꾸고 log_amount = log(1 + amount)
     4. trend = 그해 기준일(trend_origin, 7월 1일)부터 며칠째, year_number = 연도(실수)
     5. rain_log = log(1 + 일강수량 mm), cell = 지역_업종
@@ -155,8 +186,8 @@ def load_table(cfg: dict, all_industries: bool = False) -> pd.DataFrame:
         )
     table = pd.read_parquet(path)
     table = table[table["cell_used"].eq(1)].copy()
-    if not all_industries:
-        table = table[table["industry"].isin(analysis_industries(cfg, table))].copy()
+    if downscaling_only:
+        table = table[table["industry"].isin(downscaling_industries(cfg, table))].copy()
     table["date"] = pd.to_datetime(table["date"])
     table["amount"] = table["amount"].astype(float)
     table[TARGET] = np.log1p(table["amount"])
@@ -1737,7 +1768,7 @@ def vulnerability_rank(effects: pd.DataFrame, cfg: dict) -> pd.DataFrame:
 
 
 # ==============================================================================================================
-# 10. 저장한 HGAM 읽기 (04 노트북이 저장하고 08~11 노트북과 웹페이지 계산이 읽는다)
+# 10. 저장한 HGAM 읽기 (04 노트북이 저장하고 08~10 노트북과 웹페이지 계산이 읽는다)
 #   효과·구간을 낼 때마다 다시 맞추지 않으려고 맞춘 계수와 부트스트랩 추출값을 그대로 저장한다 (dataset/results, git에 올리지 않음)
 # ==============================================================================================================
 def hgam_path(cfg: dict):
@@ -1778,7 +1809,7 @@ def load_effect_models(cfg: dict) -> HGAMByIndustry:
     """
     path = hgam_path(cfg)
     if not path.exists():
-        raise FileNotFoundError(f"{common.rel(path)} 가 없습니다. 먼저 04 노트북(효과 모형)을 돌리세요: python run_all.py --only 08")
+        raise FileNotFoundError(f"{common.rel(path)} 가 없습니다. 먼저 04 노트북(효과 모형)을 돌리세요: python run_all.py --only 04")
     with open(path, "rb") as file:
         return pickle.load(file)
 
@@ -1872,6 +1903,21 @@ def team_cv_by_industry(cfg: dict) -> pd.DataFrame:
     raw = team_result(cfg, "results_cv", "perf_by_industry.csv")
     long = raw.melt(id_vars="industry", value_vars=list(TEAM_MODEL_NAMES), var_name="model", value_name="WAPE")
     return pd.DataFrame({"industry": long["industry"], "model": long["model"].map(TEAM_MODEL_NAMES), "WAPE": long["WAPE"] / 100})
+
+
+def team_cv_overall(cfg: dict) -> pd.DataFrame:
+    """
+    팀원의 자료 × 모델 성능(results_cv/perf_overall.csv, 첫 열이 모델, 공통 업종 17개)을 이 파일의 이름·스케일로 바꿔 냄
+    입력: cfg 설정(settings.md)
+    출력: 표 (자료 3개(전체, 강남·춘천, 경기) × 모델 4개 행) — data, model(코드 이름), WAPE(비율), log_MAE,
+      contribution_pp(날씨 기여 %p = 날씨 뺀 판 WAPE − WAPE. 기준 모델은 빈칸). 결과표는 소수 셋째 자리
+    알고리즘
+    1. CSV를 읽고 첫 열(모델), ds(자료)를 꺼냄
+    2. 모델 이름을 코드 이름으로 바꾸고 WAPE를 100으로 나눠 비율로 바꿈
+    """
+    raw = team_result(cfg, "results_cv", "perf_overall.csv")
+    return pd.DataFrame({"data": raw["ds"], "model": raw.iloc[:, 0].map(TEAM_MODEL_NAMES), "WAPE": raw["WAPE"] / 100,
+                         "log_MAE": raw["logMAE"], "contribution_pp": raw["날씨기여"]})
 
 
 def team_fold_check(cfg: dict) -> pd.DataFrame:

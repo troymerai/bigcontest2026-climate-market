@@ -1,4 +1,4 @@
-"""전체 실행: 원자료 확인 → 전처리(code/preprocess.py) → 팀 공유 표 → 행정동 배분 규칙 → 노트북 01~11을 번호 순서대로 실행하고 출력을 노트북에 저장한다.
+"""전체 실행: 원자료 확인 → 전처리(code/preprocess.py) → 팀 공유 표 → 행정동 배분 규칙 → 노트북 01~10을 번호 순서대로 실행하고 출력을 노트북에 저장한다.
 
     conda activate 26bigcontest
     python run_all.py                    # 전부 (경기 카드 전처리 포함. 걸리는 시간은 README "걸리는 시간과 PC")
@@ -7,12 +7,12 @@
     python run_all.py --no-check         # 원자료 sha256 확인을 건너뜀 (6GB를 읽는 데 1~2분)
 
 - 원자료(dataset/raw의 01~16과 부가 데이터셋 17)가 MANIFEST.csv의 sha256과 다르면 멈춘다. 받은 원자료가 같은지 보는 것이다.
-- 팀 공유 표("지역 × 공통 업종 × 날", code/team_tables/make_team_tables.py)는 노트북 04·05·06·08·09·10·11이 읽는다.
+- 팀 공유 표("지역 × 공통 업종 × 날", code/team_tables/make_team_tables.py)는 노트북 04·05·06·08·09·10이 읽는다.
   전체 실행에서는 전처리 뒤에 항상 다시 만들고, 일부만 돌릴 때는 그 노트북이 들어 있는데 표가 없을 때만 만든다.
-- 행정동 배분 규칙(code/allocation/의 스크립트 5개: 경기 유동인구, 경기 행정동 카드, 검증용 표, 학습 재료, 업종마다 배우기)은 노트북 08·09·10·11이 읽는다.
+- 행정동 배분 규칙(code/allocation/의 스크립트 5개: 경기 유동인구, 경기 행정동 카드, 검증용 표, 학습 재료, 업종마다 배우기)은 노트북 08·09·10이 읽는다.
   경기 유동인구·경기 행정동 카드 요약(각 약 3분), 검증용 표(약 1분 30초), 학습 재료(약 20초)는 결과 파일이 있으면 건너뛰고,
-  업종마다 배우기(약 20초)는 08~11을 돌릴 때마다 다시 한다. 원자료나 settings.md의 allocation 절을 바꿨으면 dataset/results/allocation/ 폴더를 지우고 돌린다.
-- 08·09·10·11 노트북은 04 노트북이 저장한 업종별 HGAM(dataset/results/04_효과_모형/hgam_models.pkl)을 읽는다. 04를 먼저 돌린다.
+  업종마다 배우기(약 20초)는 08~10을 돌릴 때마다 다시 한다. 원자료나 settings.md의 allocation 절을 바꿨으면 dataset/results/allocation/ 폴더를 지우고 돌린다.
+- 08·09·10 노트북은 04 노트북이 저장한 업종별 HGAM(dataset/results/04_효과_모형/hgam_models.pkl)을 읽는다. 04를 먼저 돌린다.
 - 셀 하나라도 오류가 나면 거기서 멈추고, 오류가 난 상태의 노트북을 저장한 뒤 종료 코드 1을 낸다.
   노트북 끝의 "재현 점검" 셀은 이 자료로 나와야 하는 값을 확인한다. 여기서 멈추면 원자료·환경이 다르다는 뜻이다.
 - 걸린 시간은 dataset/results/run_log.csv에 덧붙인다 (올리지 않는 폴더).
@@ -39,7 +39,7 @@ ALLOCATION_NOTEBOOKS = {"08", "09"}                          # 행정동 배분 
 ALLOCATION_STEPS = [
     ("flow16.py", "경기_행정동_요약/flow16_main_long.parquet"),          # 경기 유동인구 (공식 데이터셋 16)
     ("card_dong.py", "경기_행정동_요약/card_dong_ind_day.parquet"),       # 경기 행정동 × 업종 카드 매출 (공식 데이터셋 12)
-    ("stage2_build.py", "경기_검증용_표/alloc_sales.parquet"),            # 검증용 표 (14·15 노트북의 경기 백테스트도 읽음)
+    ("stage2_build.py", "경기_검증용_표/alloc_sales.parquet"),            # 검증용 표
     ("build_inputs.py", "경기_학습_입력/flow_weekday.parquet"),           # 학습 재료: 2025년 매출, 세세분류 점포, 유동인구, 면적
     ("learn_weights.py", None),                                          # 업종마다 세세분류 무게와 변환 → 무게_세세분류.csv, 고른_변환.csv
 ]
@@ -184,12 +184,12 @@ def main():
     1. 인자를 읽고 notebooks의 "두 자리 번호_*.ipynb"를 이름 순으로 모음. --only면 그 번호만, --from이면 그 번호부터
     2. 전체 실행이면 원자료 sha256 확인(--no-check면 건너뜀) 뒤 code/preprocess.py를 돌림. 실패하면 멈춤
     3. 팀 공유 표를 읽는 노트북이 있으면 표를 만듦 (전체 실행이면 늘, 일부 실행이면 표 파일이 없을 때만)
-    4. 행정동 배분 규칙을 읽는 노트북(08~11)이 있으면 배분 규칙을 구함
+    4. 행정동 배분 규칙을 읽는 노트북(08~10)이 있으면 배분 규칙을 구함
     5. 노트북을 차례로 실행하고 걸린 시간을 적음. 하나라도 오류면 멈춤
     6. 전체 걸린 시간(분)을 출력
     """
     sys.stdout.reconfigure(encoding="utf-8")
-    ap = argparse.ArgumentParser(description="전처리와 노트북 01~11을 순서대로 실행")
+    ap = argparse.ArgumentParser(description="전처리와 노트북 01~10을 순서대로 실행")
     ap.add_argument("--from", dest="start", help="이 번호의 노트북부터 (예: 05)")
     ap.add_argument("--only", nargs="+", help="이 번호의 노트북만 (예: 07 08 09)")
     ap.add_argument("--no-check", action="store_true", help="원자료 sha256 확인을 건너뜀")

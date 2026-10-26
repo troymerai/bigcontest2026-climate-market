@@ -1,4 +1,4 @@
-"""분석 함수: 분석 노트북(notebooks/01~11)이 부르는 계산을 모두 모았습니다.
+"""분석 함수: 분석 노트북(notebooks/01~10)이 부르는 계산을 모두 모았습니다.
 
 노트북은 이 파일의 함수를 불러 계산하고, 결과를 표와 그림으로 보여 줍니다. 목차 (절 번호)
    1 달력                          2 날씨 표와 이상기상 판정          3 카드 매출 배열과 빈 날 처리
@@ -1742,7 +1742,7 @@ def _region_bundle_table(rows: pd.DataFrame, bmap: pd.DataFrame, stores_b: pd.Da
 def dong_composition(cfg: dict, rows: pd.DataFrame, bmap: pd.DataFrame, stores_b: pd.DataFrame, dong_stores: pd.DataFrame,
                      dong_units_table: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
     """
-    행정동 × 묶음의 몫과 추정 매출을 냄 (09 노트북의 행정동 층과 11 노트북이 씀)
+    행정동 × 묶음의 몫과 추정 매출을 냄 (09 노트북의 행정동 층이 씀)
     입력: cfg 설정 / rows 카드 행 / bmap 카드 업종 → 묶음 / stores_b 묶음을 붙인 점포 / dong_stores 점포 → 행정동 / dong_units_table 행정동 단위 표
     출력: (행정동 × 묶음 표 — region, market_id, bundle, share(지역 묶음 매출 중 이 행정동 몫), n_store, method, region_sales·region_stores·per_store,
        est_sales(7~12월 합, 원, 신한카드 결제 기준), share_h1(점포 수 비중, 비교용), est_sales_h1, 지역 × 묶음 표(_region_bundle_table))
@@ -2157,23 +2157,23 @@ def bundle_ksic(bundle: pd.Series) -> pd.Series:
 
 def team_effect_model(cfg: dict) -> dict:
     """
-    04 노트북이 저장한 업종별 HGAM을 읽고 효과를 읽을 강남·춘천 행을 붙임
-    입력: cfg 설정(modeling.datasets, weather.stations)
-    출력: dict — model(modeling.HGAMByIndustry, 업종마다 HGAM 하나와 부트스트랩 계수 추출값), scaler(빈 표, HGAM은 원래 단위),
-       train(팀 공유 표의 강남·춘천 2025년 행, 날 × 업종 × 지역, 184일 × 13업종 × 2지역)
+    04 노트북이 저장한 업종별 HGAM을 읽고 효과를 읽을 강남·춘천 행(다운스케일링 업종만)을 붙임
+    입력: cfg 설정(modeling.datasets, weather.stations, modeling.downscaling_excluded_industries)
+    출력: dict — model(modeling.HGAMByIndustry, 공통 업종마다 HGAM 하나와 부트스트랩 계수 추출값), scaler(빈 표, HGAM은 원래 단위),
+       train(팀 공유 표의 강남·춘천 2025년 행, 날 × 다운스케일링 업종 × 지역). 07~10 노트북과 웹은 train의 업종만 쓴다
     알고리즘
-    1. 팀 공유 표를 읽고 첫 자료(강남·춘천) 행만 남김 (지역이 weather.stations와 같은지 확인)
+    1. 팀 공유 표에서 다운스케일링 업종을 읽고 첫 자료(강남·춘천) 행만 남김 (지역이 weather.stations와 같은지 확인)
     2. 업종마다 KSIC 소분류가 하나인지 확인함
-    3. 저장한 HGAM을 읽고 업종이 분석 업종과 같은지 확인함 (다르면 04 노트북을 다시 돌리라고 알림)
+    3. 저장한 HGAM을 읽고 다운스케일링 업종이 모두 들어 있는지 확인함 (아니면 04 노트북을 다시 돌리라고 알림)
     4. 빈 스케일러와 함께 묶어 돌려줌
     """
-    table = modeling.load_table(cfg)
+    table = modeling.load_table(cfg, downscaling_only=True)
     dataset = modeling.dataset_names(cfg)[0]
     train = table[table["data"].eq(dataset)].reset_index(drop=True)
     assert set(train["region"]) == set(get(cfg, "weather.stations")), "팀 공유 표의 첫 자료가 강남·춘천이 아니다"
     assert train.groupby("industry")["ksic_group"].nunique().eq(1).all()
     model = modeling.load_effect_models(cfg)
-    assert set(model.models) == set(train["industry"]), "저장한 HGAM의 업종이 분석 업종과 다르다. 04 노트북을 다시 돌리세요"
+    assert set(train["industry"]) <= set(model.models), "저장한 HGAM에 다운스케일링 업종이 다 없다. 04 노트북을 다시 돌리세요"
     return {"model": model, "scaler": modeling.fit_scaler(train, []), "train": train}
 
 
@@ -2613,7 +2613,7 @@ def team_curve_table(cfg: dict, group_curves: dict, group_draws: dict | None, va
 #     "곡선(바꾼 날씨) − 곡선(그날 실제 날씨)"만 계산한다. 금액 단위는 만 원(반올림). 행정동·상권 값은 모두 추정
 # ==============================================================================================================
 # 분석 결과 폴더 (dataset/results 아래, 노트북 이름과 같음)
-# 노트북 순서: 1 EDA(01~03) → 2 모형(04~06) → 활용(07~11)
+# 노트북 순서: 1 EDA(01~03) → 2 모형(04~06) → 활용(07~10)
 RESULT_DIRS = {"data": "01_자료_살펴보기", "weather": "02_이상기상_정의", "propositions": "03_이상기상별_매출_영향",
                "effects": "04_효과_모형", "evaluation": "05_예측_성능",
                "sensitivity": "06_예측_성능_점검", "market_def": "07_상권_정의", "market": "08_상권_취약도와_피해_추정",
@@ -3067,7 +3067,7 @@ def web_rent(cfg: dict, markets: pd.DataFrame) -> dict:
 
 
 # ==============================================================================================================
-# 웹 "월 임대료 부담률" 탭의 계산을 파이썬으로 다시 함 (09 노트북 점검. 웹 app.js와 같은 식을 같은 data.js 값으로)
+# 웹 "월 임대료 부담률" 탭의 계산을 파이썬으로 다시 함 (09 노트북 점검. 웹 app.js와 같은 식을 같은 data.js 값으로. 10 노트북 5절의 2·3차 선정도 이 식을 씀)
 #   상권 m, 달 M, 웹 업종 묶음 b. 금액: data.js는 만 원, 임대료는 천원/㎡
 #   실제 이상기상: S_b = 그 달 실제 매출, S0_b = 이상기상이 없었다면의 매출(폭염일 일최고기온 → 기준 기온, 강수일 일강수량 → 0mm),
 #     r = Σ_b w_b × r_b (w_b = S0_b ÷ Σ S0, r_b = S_b ÷ S0_b − 1), c = 한 달 임대료 ÷ (Σ S0 ÷ 점포 수) × 100, c_s = c ÷ (1 + r)
@@ -3118,11 +3118,81 @@ def _rent_market_inputs(data: dict, link: dict) -> tuple[dict, list[str], int]:
     return composition, groups, stores
 
 
+def _market_month_sums(data: dict, market_id: str, region: str, month: int) -> tuple[dict, list[str], int, dict, dict, dict]:
+    """
+    상권 하나의 그 달 업종 묶음별 실제 매출과 이상기상이 없었다면의 매출 (app.js monthBurden의 앞부분과 같은 식)
+    입력: data 웹 데이터 사전 / market_id 상권 / region 지역 / month 달(7~12)
+    출력: (구성 {묶음: {n, share}}, 몫이 있는 곡선 묶음 목록, 곡선 묶음의 점포 수 합,
+       실제 매출 {묶음: 만 원}, 이상기상이 없었다면의 매출 {묶음: 만 원}, 날짜별 {날 번호: (실제, 없었다면) 만 원})
+    알고리즘
+    1. 묶음 b·날 d마다 실제 매출 = 지역 묶음 매출 × 상권 몫
+    2. 이상기상이 없었다면 = 실제 × exp(곡선(폭염일이면 기준 기온, 강수일이면 0mm) − 곡선(그날 실제 날씨))
+    3. 묶음마다, 날마다 더함
+    """
+    weather = data["weather"][region]
+    base_temp = data["curves"]["base_temp"][region]
+    composition, groups, stores = _rent_market_inputs(data, {"market_id": market_id, "region": region})
+    actual = {g: 0.0 for g in groups}
+    no_event = {g: 0.0 for g in groups}
+    per_day = {}
+    for day in _rent_month_days(data, month):
+        quiet_temp = base_temp if weather["heat"][day] else weather["tmax"][day]
+        quiet_rain = 0.0 if weather["rain"][day] else weather["rain_mm"][day]
+        day_actual = day_no_event = 0.0
+        for g in groups:
+            sales = data["region_daily"][region][g][day] * composition[g]["share"]
+            ratio = np.exp(_rent_curve_log(data, region, g, quiet_temp, quiet_rain) - _rent_curve_log(data, region, g, weather["tmax"][day], weather["rain_mm"][day]))
+            actual[g] += sales
+            no_event[g] += sales * ratio
+            day_actual += sales
+            day_no_event += sales * ratio
+        per_day[day] = (day_actual, day_no_event)
+    return composition, groups, stores, actual, no_event, per_day
+
+
+def _market_group_table(composition: dict, groups: list[str], actual: dict, no_event: dict) -> pd.DataFrame:
+    """
+    상권 하나의 업종 묶음별 매출 비중·변화율·기여
+    입력: composition 구성 {묶음: {n, share}} / groups 몫이 있는 곡선 묶음 / actual·no_event 묶음별 실제 매출과 이상기상이 없었다면의 매출(만 원)
+    출력: 표 (group 행) — stores(점포 수), w(이상기상이 없었다면의 매출 비중), r_b(S_b ÷ S0_b − 1), S0_b(만 원), contrib(w × r_b, 더하면 상권의 r)
+    알고리즘
+    1. 이상기상이 없었다면의 매출이 0보다 큰 묶음만 남김
+    2. w = S0_b ÷ Σ S0, r_b = S_b ÷ S0_b − 1, contrib = w × r_b
+    """
+    total_no_event = sum(no_event.values())
+    table = pd.DataFrame([{"group": g, "stores": composition[g]["n"], "w": no_event[g] / total_no_event, "r_b": actual[g] / no_event[g] - 1, "S0_b": no_event[g]}
+                          for g in groups if no_event[g] > 0]).set_index("group")
+    table["contrib"] = table["w"] * table["r_b"]
+    return table
+
+
+def market_month_change(data: dict, month: int) -> tuple[pd.DataFrame, dict]:
+    """
+    모든 상권의 그 달 실제 이상기상에 따른 매출 변화율과 업종 묶음별 기여를 냄 (임대료가 연결되지 않은 상권도)
+    입력: data 웹 데이터 사전 / month 달(7~12)
+    출력: (상권 표 — market_id 행: region, S·S0(만 원), stores(점포 수), r / 상권 → 업종 묶음별 표(group 행: stores, w, r_b, S0_b, contrib))
+    알고리즘
+    1. 상권마다 rent_month_table과 같은 식으로 묶음별 실제 매출과 이상기상이 없었다면의 매출을 냄
+    2. r = Σ_b w_b × r_b (w_b = S0_b ÷ Σ S0, r_b = S_b ÷ S0_b − 1)
+    """
+    region_of = {f["properties"]["market_id"]: f["properties"]["region"] for f in data["markets"]["markets_geo"]["features"]}
+    rows, group_tables = [], {}
+    for market_id in data["markets"]["market_comp"]:
+        region = region_of[market_id]
+        composition, groups, stores, actual, no_event, _ = _market_month_sums(data, market_id, region, month)
+        assert sum(no_event.values()) > 0, f"그 달 매출이 없는 상권: {market_id}"
+        group_table = _market_group_table(composition, groups, actual, no_event)
+        group_tables[market_id] = group_table
+        rows.append({"market_id": market_id, "region": region, "S": sum(actual.values()), "S0": sum(no_event.values()),
+                     "stores": stores, "r": group_table["contrib"].sum()})
+    return pd.DataFrame(rows).set_index("market_id"), group_tables
+
+
 def rent_month_table(data: dict, month: int, pyeong: float) -> tuple[pd.DataFrame, dict, dict]:
     """
     연결 상권마다 그 달 실제 이상기상의 부담률을 냄 (app.js monthBurden과 같은 식)
     입력: data 웹 데이터 사전(rent 포함) / month 달(7~12) / pyeong 평수
-    출력: (상권 표 — market_id 행, S·S0(만 원), r, r_total(Σ S ÷ Σ S0 − 1), c·c_s(%), c_s_direct(실제 매출로 바로 낸 부담률 %),
+    출력: (상권 표 — market_id 행, S·S0(만 원), stores(점포 수 N), rent_won(한 달 임대료 R, 원), r, r_total(Σ S ÷ Σ S0 − 1), c·c_s(%), c_s_direct(실제 매출로 바로 낸 부담률 %),
        heat·rain·both(폭염만·강수만·둘 다 온 날의 기여 합), day_sum(날짜별 기여 합), burden_sum(날짜별 부담률 기여 합 %p) /
        상권 → 날짜별 표(day 행: kind, contrib, burden_contrib) / 상권 → 업종 묶음별 표(group 행: stores, w, r_b, contrib, c_b, c_s_b))
     알고리즘
@@ -3131,13 +3201,11 @@ def rent_month_table(data: dict, month: int, pyeong: float) -> tuple[pd.DataFram
     3. 날짜별 기여 e_d = (S_d − S0_d) ÷ Σ S0, 부담률 기여 = −c × e_d ÷ (1 + r)
     """
     rent = data["rent"]
-    days = _rent_month_days(data, month)
     rows, day_tables, group_tables = [], {}, {}
     for link in rent["links"]:
         region = link["region"]
         weather = data["weather"][region]
-        base_temp = data["curves"]["base_temp"][region]
-        composition, groups, stores = _rent_market_inputs(data, link)
+        composition, groups, stores, actual, no_event, per_day = _market_month_sums(data, link["market_id"], region, month)
 
         def kind_of(day):
             """
@@ -3151,21 +3219,6 @@ def rent_month_table(data: dict, month: int, pyeong: float) -> tuple[pd.DataFram
                 return "both"
             return "heat" if weather["heat"][day] else "rain" if weather["rain"][day] else None
 
-        actual = {g: 0.0 for g in groups}
-        no_event = {g: 0.0 for g in groups}
-        per_day = {}
-        for day in days:
-            quiet_temp = base_temp if weather["heat"][day] else weather["tmax"][day]
-            quiet_rain = 0.0 if weather["rain"][day] else weather["rain_mm"][day]
-            day_actual = day_no_event = 0.0
-            for g in groups:
-                sales = data["region_daily"][region][g][day] * composition[g]["share"]
-                ratio = np.exp(_rent_curve_log(data, region, g, quiet_temp, quiet_rain) - _rent_curve_log(data, region, g, weather["tmax"][day], weather["rain_mm"][day]))
-                actual[g] += sales
-                no_event[g] += sales * ratio
-                day_actual += sales
-                day_no_event += sales * ratio
-            per_day[day] = (day_actual, day_no_event)
         total_actual, total_no_event = sum(actual.values()), sum(no_event.values())
         change_rate = sum(no_event[g] / total_no_event * (actual[g] / no_event[g] - 1) for g in groups if no_event[g] > 0)
         monthly_rent = pyeong * rent["m2_per_pyeong"] * link["rent"][str(month)] * WON_PER_THOUSAND
@@ -3173,14 +3226,12 @@ def rent_month_table(data: dict, month: int, pyeong: float) -> tuple[pd.DataFram
         day_table = pd.DataFrame([{"day": day, "kind": kind_of(day), "contrib": (a - q) / total_no_event,
                                    "burden_contrib": -burden * ((a - q) / total_no_event) / (1 + change_rate)}
                                   for day, (a, q) in per_day.items() if kind_of(day)], columns=["day", "kind", "contrib", "burden_contrib"]).set_index("day")
-        group_table = pd.DataFrame([{"group": g, "stores": composition[g]["n"], "w": no_event[g] / total_no_event, "r_b": actual[g] / no_event[g] - 1, "S0_b": no_event[g]}
-                                    for g in groups if no_event[g] > 0]).set_index("group")
-        group_table["contrib"] = group_table["w"] * group_table["r_b"]
+        group_table = _market_group_table(composition, groups, actual, no_event)
         group_table["c_b"] = monthly_rent / (group_table["S0_b"] * WON_PER_MANWON / group_table["stores"].where(group_table["stores"] > 0)) * 100
         group_table["c_s_b"] = group_table["c_b"] / (1 + group_table["r_b"])
         day_tables[link["market_id"]], group_tables[link["market_id"]] = day_table, group_table
         rows.append({"market_id": link["market_id"], "region": region, "rent_name": link["name"], "month": month, "S": total_actual, "S0": total_no_event,
-                     "r": change_rate, "r_total": total_actual / total_no_event - 1, "c": burden, "c_s": burden / (1 + change_rate),
+                     "stores": stores, "rent_won": monthly_rent, "r": change_rate, "r_total": total_actual / total_no_event - 1, "c": burden, "c_s": burden / (1 + change_rate),
                      "c_s_direct": monthly_rent / (total_actual * WON_PER_MANWON / stores) * 100,
                      **{kind: day_table.loc[day_table["kind"].eq(kind), "contrib"].sum() for kind in ("heat", "rain", "both")},
                      "day_sum": sum((a - q) / total_no_event for a, q in per_day.values()), "burden_sum": day_table["burden_contrib"].sum()})
@@ -3393,9 +3444,23 @@ def write_web_data(d: dict, path) -> object:
     return path
 
 
+def read_web_data(path) -> dict:
+    """
+    write_web_data가 쓴 웹 데이터 파일을 사전으로 다시 읽음 (09 노트북이 만든 값을 10 노트북이 그대로 쓰도록)
+    입력: path 웹 데이터 파일 경로(web/data/data.js)
+    출력: 웹 데이터 사전 (web_data 결과와 같은 값)
+    알고리즘
+    1. "window.WEB_DATA = " 뒤부터 끝의 ";" 앞까지를 JSON으로 읽음
+    """
+    prefix = "window.WEB_DATA = "
+    text = path.read_text(encoding="utf-8").rstrip()
+    assert text.startswith(prefix) and text.endswith(";"), f"웹 데이터 파일 형식이 아니다: {path}"
+    return json.loads(text[len(prefix):-1])
+
+
 # ----------------------------------------------------------------------------- 웹페이지의 행정동 층·상권 조각·곡선 표
 #   여기서 만드는 것은 세 가지다.
-#   1) 행정동 층: 상권 결과를 합치지 않고, 행정동 안의 모든 생활밀착 점포로 지역 매출을 따로 배분한다 (상권 추정과 같은 함수, 11 노트북도 읽음)
+#   1) 행정동 층: 상권 결과를 합치지 않고, 행정동 안의 모든 생활밀착 점포로 지역 매출을 따로 배분한다 (상권 추정과 같은 함수)
 #   2) 행정동 안 상권 조각의 몫: 행정동 몫 × 행정동 안 조각 몫 (상권 추정이 상권으로 더하기 전의 값)
 #   3) 곡선 표: 일최고기온 격자와 일강수량 격자에서 팀 모형의 효과를 따로 낸다 (13-2절의 team_weather_curves. 화면이 log 비율을 더함)
 #   값을 얻지 못한 필드만 더미(make_dummy_curve_table)로 채우고 model_id = "dummy"를 붙인다 (settings.md web.dummy)
@@ -3529,7 +3594,7 @@ def web_extra(cfg: dict, log=print, curve_tables: dict | None = None) -> dict:
     알고리즘
     1. 달력·카드 행·묶음표·점포·기상 표를 준비하고 04 노트북이 저장한 팀 모형(HGAM)을 읽음.
        웹 업종 묶음 = KSIC 소분류가 팀 모형의 분석 업종에 드는 묶음 (web_model_groups)
-    2. 행정동 층: 지역 → 행정동 몫(배분 규칙, 08·11 노트북과 같은 함수)과 추정 매출을 만듦
+    2. 행정동 층: 지역 → 행정동 몫(배분 규칙, 08 노트북과 같은 함수)과 추정 매출을 만듦
     3. 곡선 표: 일최고기온 격자와 일강수량 격자에서 따로 지역 × 웹 업종 묶음 효과와 부트스트랩 95% 구간을 냄
        (기준 = 프리셋 폭염 효과의 기준 기온·0mm, 실패하면 그 필드만 더미), 추정 불가 칸을 적음
     4. 행정동 안 상권 조각의 몫을 냄 (행정동 몫 × 행정동 안 조각 몫)
@@ -3544,7 +3609,7 @@ def web_extra(cfg: dict, log=print, curve_tables: dict | None = None) -> dict:
     dx = day_x_table(cfg, Weather(cfg, cal), cal)
     fitted = team_effect_model(cfg)
     web_groups = web_model_groups(cfg, bmap, fitted)
-    # 2) 행정동 층 (08 노트북의 상권 추정과 같은 규칙. 지역 → 행정동 몫은 11 노트북과 같은 함수)
+    # 2) 행정동 층 (08 노트북의 상권 추정과 같은 규칙)
     dong_markets, dong_stores = dong_units(cfg, stores)
     dong_comp, dong_region = dong_composition(cfg, rows, bmap, store_bundles, dong_stores, dong_markets)
     log(f"  행정동 층: 행정동 {len(dong_markets)}개, {time.time() - started:.0f}초")
